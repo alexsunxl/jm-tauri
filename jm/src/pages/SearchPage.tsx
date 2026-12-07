@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import useSWR from "swr";
 import { X } from "lucide-react";
 
 import type { Session } from "../auth/session";
@@ -9,7 +8,30 @@ import CoverImage from "../components/CoverImage";
 import ListViewToggle from "../components/ListViewToggle";
 import { getImgBase } from "../config/endpoints";
 
-function loadPrefs(): { sort: "mr" | "mv" | "mp" | "tf" } {
+type SearchSort = "mr" | "mv" | "mp" | "tf";
+type SearchTarget = { query: string; sort: SearchSort; page: number };
+type SearchResponse = { total?: number | string; content: any[] };
+type SearchResult = { target: SearchTarget; data: SearchResponse; pageSize?: number; lastPage?: number };
+type SearchRequest = { id: string; target: SearchTarget };
+type SearchFeedback =
+  | { kind: "loading"; target: SearchTarget; cancelledPage?: number }
+  | { kind: "error"; target: SearchTarget; message: string }
+  | { kind: "notice"; message: string };
+
+function sameSearch(left: SearchTarget, right: SearchTarget) {
+  return left.query === right.query && left.sort === right.sort;
+}
+
+function samePage(left: SearchTarget, right: SearchTarget) {
+  return sameSearch(left, right) && left.page === right.page;
+}
+
+function resultIds(items: SearchResponse["content"]) {
+  const ids = items.map((item) => typeof item?.id === "string" || typeof item?.id === "number" ? String(item.id) : "");
+  return ids.length && ids.every(Boolean) ? JSON.stringify(ids.sort()) : null;
+}
+
+function loadPrefs(): { sort: SearchSort } {
   try {
     const sort = (localStorage.getItem("jm_search_sort") as any) ?? "mr";
     return {
@@ -20,7 +42,7 @@ function loadPrefs(): { sort: "mr" | "mv" | "mp" | "tf" } {
   }
 }
 
-function savePrefs(p: { sort: "mr" | "mv" | "mp" | "tf" }) {
+function savePrefs(p: { sort: SearchSort }) {
   try {
     localStorage.setItem("jm_search_sort", p.sort);
   } catch {
@@ -52,12 +74,15 @@ export default function SearchPage(props: {
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
 }) {
-  const pref = loadPrefs();
   const [searchParams, setSearchParams] = useSearchParams();
   const [queryInput, setQueryInput] = useState("");
-  const [committedQuery, setCommittedQuery] = useState("");
-  const [searchSort, setSearchSort] = useState<"mr" | "mv" | "mp" | "tf">(pref.sort);
-  const [searchPage, setSearchPage] = useState(1);
+  const [searchSort, setSearchSort] = useState(() => loadPrefs().sort);
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [feedback, setFeedback] = useState<SearchFeedback | null>(null);
+  const resultRef = useRef<SearchResult | null>(null);
+  const pendingRef = useRef<SearchRequest | null>(null);
+  const resultListRef = useRef<HTMLDivElement>(null);
+  const restoredParamsRef = useRef<string | null>(null);
   const viewKey = "jm_view_search";
   const [viewMode, setViewMode] = useState<"list" | "card">(() => {
     try {
@@ -74,11 +99,6 @@ export default function SearchPage(props: {
   const composingRef = useRef(false);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const prefillRef = useRef(false);
-
-  useEffect(() => {
-    savePrefs({ sort: searchSort });
-  }, [searchSort]);
 
   useEffect(() => {
     try {
@@ -100,114 +120,184 @@ export default function SearchPage(props: {
     return () => window.removeEventListener("mousedown", onDown);
   }, []);
 
-  const swrKey = committedQuery
-    ? ["search", committedQuery, searchSort, searchPage, props.session.cookies]
-    : null;
-  const {
-    data: searchData,
-    error: searchError,
-    isValidating,
-  } = useSWR(
-    swrKey,
-    async ([, q, sort, page, cookies]) => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      return invoke<any>("api_search", {
-        searchQuery: q,
-        sort,
-        page: String(page),
-        cookies,
-      });
-    },
-    {
-      keepPreviousData: true,
-      revalidateOnFocus: false,
-      onError: (err) => {
-        if (isAuthExpiredError(err)) {
-          props.onAuthExpired();
-        }
-      },
-      onSuccess: () => {
-        // history is handled when user initiates search
-      },
-    },
-  );
+  const cancelPending = useCallback(() => {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (pending) {
+      void import("@tauri-apps/api/core")
+        .then(({ invoke }) => invoke("api_search_cancel", { requestId: pending.id }))
+        .catch(() => {});
+    }
+    return pending;
+  }, []);
 
-  const runSearch = useCallback((page: number, options?: { query?: string; sort?: "mr" | "mv" | "mp" | "tf" }) => {
-    const q = (options?.query ?? queryInput).trim();
+  useEffect(() => {
+    return () => { cancelPending(); };
+  }, [cancelPending]);
+
+  const requestSearch = useCallback(async (target: SearchTarget, updateUrl = true) => {
+    if (pendingRef.current && samePage(pendingRef.current.target, target)) return;
+    const cancelled = cancelPending();
+    const displayed = resultRef.current;
+    if (displayed && samePage(displayed.target, target) && cancelled) {
+      setFeedback({ kind: "notice", message: `已取消加载第 ${cancelled.target.page} 页，当前显示第 ${target.page} 页。` });
+      return;
+    }
+
+    const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    const request = { id, target };
+    pendingRef.current = request;
+    setFeedback({ kind: "loading", target, cancelledPage: cancelled?.target.page });
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      if (pendingRef.current !== request) return;
+      const data = await invoke<SearchResponse>("api_search", {
+        requestId: request.id,
+        searchQuery: target.query,
+        sort: target.sort,
+        page: String(target.page),
+        cookies: props.session.cookies,
+      });
+      if (pendingRef.current !== request) return;
+      if (!Array.isArray(data?.content)) throw new Error("搜索响应缺少结果列表");
+
+      const previous = displayed && sameSearch(displayed.target, target) ? displayed : null;
+      const total = Number(data.total);
+      if (previous && target.page !== previous.target.page) {
+        if (!data.content.length) {
+          const reportedLastPage = previous.pageSize && Number.isSafeInteger(total) && total >= 0
+            ? Math.max(1, Math.ceil(total / previous.pageSize))
+            : undefined;
+          if (target.page < previous.target.page || (reportedLastPage != null && target.page <= reportedLastPage)) {
+            throw new Error("服务器没有返回这一页的结果");
+          }
+          const lastPage = Math.max(previous.target.page, Math.min(reportedLastPage ?? Infinity, target.page - 1));
+          resultRef.current = { ...previous, lastPage };
+          setResult(resultRef.current);
+          setFeedback({ kind: "notice", message: lastPage === previous.target.page
+            ? "已到最后一页。"
+            : `第 ${target.page} 页没有结果，仍显示第 ${previous.target.page} 页。` });
+          return;
+        }
+        const ids = resultIds(data.content);
+        if (ids && ids === resultIds(previous.data.content)) {
+          throw new Error("服务器返回了与当前页相同的结果");
+        }
+      }
+
+      const pageSize = target.page === 1 ? data.content.length || undefined : previous?.pageSize;
+      const lastPage = !data.content.length ? target.page
+        : pageSize && Number.isSafeInteger(total) && total >= data.content.length
+          ? Math.max(target.page, Math.ceil(total / pageSize))
+          : previous?.lastPage;
+      const nextResult = { target, data, pageSize, lastPage };
+      resultRef.current = nextResult;
+      setResult(nextResult);
+      setFeedback(null);
+      if (updateUrl) {
+        setSearchParams({ q: target.query, sort: target.sort, page: String(target.page) }, { replace: true });
+      }
+      if (previous && target.page !== previous.target.page) {
+        window.requestAnimationFrame(() => {
+          if (resultRef.current === nextResult && !pendingRef.current) {
+            resultListRef.current?.scrollIntoView({ block: "start" });
+          }
+        });
+      }
+    } catch (error) {
+      if (pendingRef.current !== request) return;
+      if (isAuthExpiredError(error)) {
+        setFeedback(null);
+        props.onAuthExpired();
+      } else {
+        setFeedback({ kind: "error", target, message: error instanceof Error ? error.message : String(error) });
+      }
+    } finally {
+      if (pendingRef.current === request) pendingRef.current = null;
+    }
+  }, [cancelPending, props.onAuthExpired, props.session.cookies, setSearchParams]);
+
+  const submitSearch = useCallback((query: string, sort: SearchSort) => {
+    const q = query.trim();
     if (!q) return;
     const m = q.match(/^(?:jm|JM)?(\d+)$/);
     if (m) {
+      cancelPending();
       props.onOpenComic(m[1]);
       return;
     }
-    const sort = options?.sort ?? searchSort;
-    setCommittedQuery(q);
-    setSearchSort(sort);
-    setSearchPage(page);
-    setSearchParams(
-      {
-        q,
-        sort,
-        page: String(page),
-      },
-      { replace: true },
-    );
+    setHistoryOpen(false);
     setHistory((prev) => {
       const nextHistory = [q, ...prev.filter((x) => x !== q)].slice(0, 30);
       saveHistory(nextHistory);
       return nextHistory;
     });
-  }, [props.onOpenComic, queryInput, searchSort, setSearchParams]);
+    void requestSearch({ query: q, sort, page: 1 });
+  }, [cancelPending, props.onOpenComic, requestSearch]);
 
   const paramsKey = searchParams.toString();
 
   useEffect(() => {
-    const q = (searchParams.get("q") ?? "").trim();
-    const rawSort = searchParams.get("sort");
-    const nextSort =
-      rawSort === "mv" || rawSort === "mp" || rawSort === "tf" || rawSort === "mr"
+    let stale = false;
+    queueMicrotask(() => {
+      if (stale || restoredParamsRef.current === paramsKey) return;
+      restoredParamsRef.current = paramsKey;
+      const params = new URLSearchParams(paramsKey);
+      const rawSort = params.get("sort");
+      const sort = rawSort === "mv" || rawSort === "mp" || rawSort === "tf" || rawSort === "mr"
         ? rawSort
-        : pref.sort;
-    const pageRaw = searchParams.get("page");
-    const nextPage = Math.max(1, pageRaw ? Number(pageRaw) || 1 : 1);
-    if (q === committedQuery && nextSort === searchSort && nextPage === searchPage) {
-      return;
-    }
-    setQueryInput(q);
-    setCommittedQuery(q);
-    setSearchSort(nextSort);
-    setSearchPage(nextPage);
-  }, [paramsKey, pref.sort]);
+        : loadPrefs().sort;
+      const rawPage = Number(params.get("page"));
+      const routeTarget = {
+        query: (params.get("q") ?? "").trim(),
+        sort,
+        page: Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1,
+      };
+      let prefill = "";
+      try {
+        prefill = (localStorage.getItem("jm_search_prefill") ?? "").trim();
+        if (prefill) localStorage.removeItem("jm_search_prefill");
+      } catch {}
+      if (prefill) {
+        setQueryInput(prefill);
+        setSearchSort(sort);
+        submitSearch(prefill, sort);
+      } else if (!resultRef.current || !samePage(resultRef.current.target, routeTarget)) {
+        setQueryInput(routeTarget.query);
+        setSearchSort(sort);
+        if (routeTarget.query) {
+          void requestSearch(routeTarget, false);
+        } else {
+          cancelPending();
+          resultRef.current = null;
+          setResult(null);
+          setFeedback(null);
+        }
+      }
+    });
+    return () => { stale = true; };
+  }, [cancelPending, paramsKey, requestSearch, submitSearch]);
 
-  useEffect(() => {
-    if (prefillRef.current) return;
-    let q = "";
-    try {
-      q = localStorage.getItem("jm_search_prefill") ?? "";
-      if (!q.trim()) return;
-      localStorage.removeItem("jm_search_prefill");
-    } catch {
-      return;
-    }
-    setQueryInput(q);
-    prefillRef.current = true;
-    void runSearch(1, { query: q });
-  }, [runSearch]);
+  const movePage = (step: number) => {
+    const displayed = resultRef.current;
+    const target = pendingRef.current?.target ?? displayed?.target;
+    if (!target) return;
+    const page = target.page + step;
+    const lastPage = displayed && sameSearch(displayed.target, target) ? displayed.lastPage : undefined;
+    if (page < 1 || (lastPage != null && page > lastPage)) return;
+    void requestSearch({ ...target, page });
+  };
 
-  const searchLoading = isValidating && !searchData;
-  const searchErrorText =
-    searchError && !isAuthExpiredError(searchError)
-      ? searchError instanceof Error
-        ? searchError.message
-        : String(searchError)
-      : "";
-  const list: any[] = Array.isArray(searchData?.content) ? searchData.content : [];
+  const pageTarget = feedback?.kind === "loading" ? feedback.target : result?.target;
+  const lastPage = result && pageTarget && sameSearch(result.target, pageTarget) ? result.lastPage : undefined;
+  const list = result?.data.content ?? [];
+  const showEmpty = !list.length && feedback?.kind !== "loading" && feedback?.kind !== "error";
 
   return (
     <div className="flex flex-col gap-3">
       <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
         搜索 ·{" "}
-        {searchData?.total != null ? `共 ${String(searchData.total)} 条 · 第 ${searchPage} 页` : "—"}
+        {result ? `${result.data.total != null ? `共 ${String(result.data.total)} 条 · ` : ""}第 ${result.target.page} 页` : "—"}
       </div>
 
       <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
@@ -250,7 +340,7 @@ export default function SearchPage(props: {
               onKeyDown={(e) => {
                 const native = e.nativeEvent as KeyboardEvent;
                 if (e.key === "Enter" && !composingRef.current && !native.isComposing) {
-                  void runSearch(1);
+                  submitSearch(queryInput, searchSort);
                 }
               }}
             />
@@ -281,7 +371,7 @@ export default function SearchPage(props: {
                             onClick={() => {
                               setQueryInput(h);
                               setHistoryOpen(false);
-                              void runSearch(1, { query: h });
+                              submitSearch(h, searchSort);
                             }}
                             title={h}
                           >
@@ -316,11 +406,12 @@ export default function SearchPage(props: {
             className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
             value={searchSort}
             onChange={(e) => {
-              const next = e.currentTarget.value as any;
+              const next = e.currentTarget.value as SearchSort;
+              const target = pendingRef.current?.target ?? (feedback?.kind === "error" ? feedback.target : resultRef.current?.target);
               setSearchSort(next);
               savePrefs({ sort: next });
-              if (committedQuery.trim()) {
-                void runSearch(1, { sort: next, query: committedQuery });
+              if (target) {
+                void requestSearch({ query: target.query, sort: next, page: 1 });
               }
             }}
           >
@@ -332,8 +423,7 @@ export default function SearchPage(props: {
           <button
             type="button"
             className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
-            onClick={() => void runSearch(1)}
-            disabled={searchLoading}
+            onClick={() => submitSearch(queryInput, searchSort)}
           >
             搜索
           </button>
@@ -343,37 +433,48 @@ export default function SearchPage(props: {
           <button
             type="button"
             className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
-            onClick={() => void runSearch(Math.max(1, searchPage - 1), { query: committedQuery })}
-            disabled={searchLoading || searchPage <= 1}
+            onClick={() => movePage(-1)}
+            disabled={!pageTarget || pageTarget.page <= 1}
           >
             上一页
           </button>
           <button
             type="button"
             className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
-            onClick={() => void runSearch(searchPage + 1, { query: committedQuery })}
-            disabled={searchLoading}
+            onClick={() => movePage(1)}
+            disabled={!pageTarget || (lastPage != null && pageTarget.page >= lastPage)}
           >
             下一页
           </button>
-          <div className="text-sm text-zinc-600">{isValidating ? "搜索中…" : ""}</div>
+          <div role="status" className="text-sm text-zinc-600">
+            {feedback?.kind === "loading" ? (
+              `${feedback.cancelledPage == null ? "" : `已取消加载第 ${feedback.cancelledPage} 页，`}正在加载第 ${feedback.target.page} 页…`
+            ) : feedback?.kind === "notice" ? feedback.message : null}
+          </div>
         </div>
 
-        {searchErrorText ? (
+        {feedback?.kind === "error" ? (
           <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
-            {searchErrorText}
+            <p role="alert">第 {feedback.target.page} 页加载失败：{feedback.message}</p>
+            <button
+              type="button"
+              className="mt-2 rounded-md border border-red-200 px-2 py-1 hover:bg-red-50"
+              onClick={() => void requestSearch(feedback.target)}
+            >
+              重试第 {feedback.target.page} 页
+            </button>
           </div>
         ) : null}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div ref={resultListRef} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-zinc-900">
           <div>结果</div>
           <ListViewToggle value={viewMode} onChange={setViewMode} />
         </div>
         {viewMode === "card" ? (
           <div className="mt-3">
-            {!list.length && !searchLoading ? (
+            {showEmpty ? (
               <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
                 暂无结果
               </div>
@@ -488,7 +589,7 @@ export default function SearchPage(props: {
                 </div>
               );
             })}
-            {!list.length && !searchLoading ? <div className="text-sm text-zinc-600">暂无结果</div> : null}
+            {showEmpty ? <div className="text-sm text-zinc-600">暂无结果</div> : null}
           </div>
         )}
       </div>

@@ -34,6 +34,7 @@ type Album = {
   is_favorite?: boolean;
   likes?: number | string;
   total_views?: number | string;
+  total_photos?: number | string;
   comment_total?: number | string;
   images?: unknown[];
   series?: Array<{
@@ -48,6 +49,11 @@ type ComicExtraEntry = {
   pageCount: number;
   updatedAt: number;
 };
+
+function positivePageCount(value: number | string | null | undefined): number | null {
+  const count = typeof value === "string" ? Number(value) : value;
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null;
+}
 
 type OfflineChapterMeta = {
   chapter?: unknown | null;
@@ -386,6 +392,7 @@ export default function ComicDetailPage(props: {
     if (!isSingle) return "";
     return toNavigationId(chapters[0]?.id) || rootAid;
   }, [chapters, isSingle, rootAid]);
+  const albumPageCount = positivePageCount(album?.total_photos);
   const errorText =
     albumError && !isAuthExpiredError(albumError)
       ? albumError instanceof Error
@@ -460,25 +467,26 @@ export default function ComicDetailPage(props: {
         setComicPageLoading(false);
         return;
       }
+      setComicPageCount(albumPageCount);
       setComicPageLoading(true);
       try {
         const { invoke } = await import("@tauri-apps/api/core");
-        const cached = await invoke<ComicExtraEntry | null>("api_comic_extra_get", { id: rootAid });
+        const cached = await invoke<ComicExtraEntry | null>("api_comic_extra_get", { id: rootAid }).catch(() => null);
         if (cancelled) return;
-        if (cached && typeof cached.pageCount === "number") {
-          setComicPageCount(cached.pageCount);
-          setComicPageLoading(false);
+        const cachedCount = positivePageCount(cached?.pageCount);
+        if (cachedCount != null) {
+          setComicPageCount(cachedCount);
           return;
         }
-        const count = await invoke<number>("api_comic_page_count", {
+        const count = await invoke<number | null>("api_comic_page_count", {
           id: rootAid,
-          chapter_id: singleChapterId,
+          chapterId: singleChapterId,
           cookies: props.session.cookies,
         });
         if (cancelled) return;
-        setComicPageCount(Number.isFinite(count) ? count : 0);
+        setComicPageCount(positivePageCount(count) ?? albumPageCount);
       } catch {
-        if (!cancelled) setComicPageCount(null);
+        if (!cancelled) setComicPageCount(albumPageCount);
       } finally {
         if (!cancelled) setComicPageLoading(false);
       }
@@ -487,7 +495,7 @@ export default function ComicDetailPage(props: {
     return () => {
       cancelled = true;
     };
-  }, [isSingle, props.session.cookies, rootAid, singleChapterId]);
+  }, [albumPageCount, isSingle, props.session.cookies, rootAid, singleChapterId]);
 
   const openChapter = useCallback(
     (chapter: (typeof chapters)[number], startPage = 1) => {

@@ -2753,6 +2753,38 @@ mod tests {
         let err = api_error(reqwest::StatusCode::OK, 5001, "comic not found");
         assert!(err.starts_with("HTTP_STATUS=200;API_CODE=5001;"));
     }
+
+    #[test]
+    fn page_count_requires_a_nonempty_chapter_image_list() {
+        let photos: Vec<_> = (1..=59).map(|page| format!("{page:05}.jpg")).collect();
+        let chapter = serde_json::json!({ "id": 1496233, "series": [], "images": photos });
+        assert_eq!(chapter_page_count(&chapter), Some(59));
+        assert_eq!(chapter_page_count(&serde_json::json!({})), None);
+        assert_eq!(chapter_page_count(&serde_json::json!({ "images": [] })), None);
+        assert_eq!(
+            chapter_page_count(&serde_json::json!({ "images": [null, "  ", 0] })),
+            None
+        );
+    }
+
+    #[test]
+    fn search_cancellation_is_scoped_and_works_before_the_request_starts() {
+        tauri::async_runtime::block_on(async {
+            let registry = CancelRegistry::default();
+            let old = search_cancel_key("main", "page-2");
+            registry.cancel(&old);
+            let old_token = registry.token_for(&old);
+            assert_eq!(
+                cancelable(async { 2 }, Some(&old_token)).await,
+                Err("cancelled".into())
+            );
+
+            let next_token = registry.token_for(&search_cancel_key("main", "page-3"));
+            let other_window = registry.token_for(&search_cancel_key("other", "page-2"));
+            assert_eq!(cancelable(async { 3 }, Some(&next_token)).await, Ok(3));
+            assert_eq!(cancelable(async { 2 }, Some(&other_window)).await, Ok(2));
+        });
+    }
 }
 
 async fn api_get_encrypted(
@@ -3780,6 +3812,33 @@ async fn api_cover_cache(url: String, app: tauri::AppHandle) -> Result<String, S
 
 #[tauri::command]
 async fn api_search(
+    webview: tauri::Webview,
+    request_id: String,
+    search_query: String,
+    sort: String,
+    page: String,
+    cookies: HashMap<String, String>,
+    registry: tauri::State<'_, CancelRegistry>,
+) -> Result<serde_json::Value, String> {
+    let key = search_cancel_key(webview.label(), &request_id);
+    let token = registry.token_for(&key);
+    cancelable(search_remote(search_query, sort, page, cookies), Some(&token)).await?
+}
+
+fn search_cancel_key(webview_label: &str, request_id: &str) -> String {
+    format!("search:{webview_label}:{request_id}")
+}
+
+#[tauri::command]
+fn api_search_cancel(
+    webview: tauri::Webview,
+    request_id: String,
+    registry: tauri::State<'_, CancelRegistry>,
+) {
+    registry.cancel(&search_cancel_key(webview.label(), &request_id));
+}
+
+async fn search_remote(
     search_query: String,
     sort: String,
     page: String,
@@ -4152,16 +4211,13 @@ async fn api_chapter(
 #[tauri::command]
 async fn api_comic_page_count(
     id: String,
-    chapter_id: Option<String>,
+    chapter_id: String,
     cookies: HashMap<String, String>,
-) -> Result<u64, String> {
-    let fetch_id = chapter_id.unwrap_or_else(|| id.clone());
-    let chapter = api_chapter(fetch_id, cookies).await?;
-    let page_count = chapter
-        .get("images")
-        .and_then(|v| v.as_array())
-        .map(|arr| arr.len() as u64)
-        .unwrap_or(0);
+) -> Result<Option<u64>, String> {
+    let chapter = api_chapter(chapter_id, cookies).await?;
+    let Some(page_count) = chapter_page_count(&chapter) else {
+        return Ok(None);
+    };
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -4179,7 +4235,18 @@ async fn api_comic_page_count(
         .map_err(|e| format!("write comic extra failed: {e}"))?;
     let _ = tree.flush();
 
-    Ok(page_count)
+    Ok(Some(page_count))
+}
+
+fn chapter_page_count(chapter: &serde_json::Value) -> Option<u64> {
+    let count = chapter
+        .get("images")?
+        .as_array()?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|path| !path.trim().is_empty())
+        .count() as u64;
+    (count > 0).then_some(count)
 }
 
 #[tauri::command]
@@ -4193,7 +4260,7 @@ async fn api_comic_extra_get(id: String) -> Result<Option<ComicExtraEntry>, Stri
     };
     let entry: ComicExtraEntry =
         serde_json::from_slice(&bytes).map_err(|e| format!("decode comic extra failed: {e}"))?;
-    Ok(Some(entry))
+    Ok((entry.page_count > 0).then_some(entry))
 }
 
 const SCRAMBLE_220980: i64 = 220_980;
@@ -5320,6 +5387,7 @@ pub fn run() {
             api_category_search,
             api_cover_cache,
             api_search,
+            api_search_cancel,
             api_local_favorites_list,
             api_local_favorite_tags,
             api_local_favorites_scan_latest,

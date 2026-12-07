@@ -40,7 +40,10 @@ type MockOptions = {
   albumId?: string;
   albumSeriesId?: string;
   albumSeries?: MockAlbumChapter[];
+  albumTotalPhotos?: number | string;
   chapterImages?: Record<string, string[]>;
+  cachedComicPageCounts?: Record<string, number>;
+  comicPageCountDelayMs?: number;
   followAids?: string[];
   readProgress?: Record<string, { updatedAt: number; chapterId?: string; pageIndex?: number }>;
   appVersion?: string;
@@ -433,6 +436,7 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
             id: albumId,
             series_id: seriesId,
             name: `AID ${albumId}`,
+            total_photos: payload.albumTotalPhotos,
             author: "mock",
             tags: Object.prototype.hasOwnProperty.call((window as any).__mockAlbumTags, aid)
               ? (window as any).__mockAlbumTags[aid] : [],
@@ -454,6 +458,17 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
             series: [{ id, sort: 1, name: "mock chapter" }],
             images,
           };
+        }
+        case "api_comic_extra_get": {
+          const id = String(args?.id);
+          const pageCount = payload.cachedComicPageCounts?.[id];
+          return pageCount == null ? null : { id, pageCount, updatedAt: 0 };
+        }
+        case "api_comic_page_count": {
+          if (payload.comicPageCountDelayMs) await sleep(payload.comicPageCountDelayMs);
+          const id = String(args?.chapterId ?? args?.id);
+          const length = chapterImages[id]?.length;
+          return length ? length : null;
         }
         case "api_chapter_scramble_id": {
           return 220980;
