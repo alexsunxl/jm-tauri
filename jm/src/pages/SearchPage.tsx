@@ -151,26 +151,37 @@ export default function SearchPage(props: {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       if (pendingRef.current !== request) return;
-      const data = await invoke<SearchResponse>("api_search", {
+      const fetchPage = (page: number) => invoke<SearchResponse>("api_search", {
         requestId: request.id,
         searchQuery: target.query,
         sort: target.sort,
-        page: String(target.page),
+        page: String(page),
         cookies: props.session.cookies,
       });
+      let data = await fetchPage(target.page);
       if (pendingRef.current !== request) return;
       if (!Array.isArray(data?.content)) throw new Error("搜索响应缺少结果列表");
 
       const previous = displayed && sameSearch(displayed.target, target) ? displayed : null;
-      const total = Number(data.total);
+      const total = data.total == null || data.total === "" ? NaN : Number(data.total);
+      let resolvedTarget = target;
+      let confirmedLastPage: number | undefined;
       if (previous && target.page !== previous.target.page) {
-        if (!data.content.length) {
-          const reportedLastPage = previous.pageSize && Number.isSafeInteger(total) && total >= 0
-            ? Math.max(1, Math.ceil(total / previous.pageSize))
-            : undefined;
-          if (target.page < previous.target.page || (reportedLastPage != null && target.page <= reportedLastPage)) {
-            throw new Error("服务器没有返回这一页的结果");
-          }
+        const reportedLastPage = previous.pageSize && Number.isSafeInteger(total) && total >= 0
+          ? Math.max(1, Math.ceil(total / previous.pageSize))
+          : undefined;
+        const ids = resultIds(data.content);
+        const repeats = ids != null && ids === resultIds(previous.data.content);
+        const empty = !data.content.length;
+        const repeatsLastPage = repeats && target.page === previous.target.page + 1 &&
+          reportedLastPage === previous.target.page && total === Number(previous.data.total);
+        if (empty && (target.page < previous.target.page || (reportedLastPage != null && target.page <= reportedLastPage))) {
+          throw new Error("服务器没有返回这一页的结果");
+        }
+        if (repeats && !repeatsLastPage) {
+          throw new Error("服务器返回了与当前页相同的结果");
+        }
+        if (empty || repeatsLastPage) {
           const lastPage = Math.max(previous.target.page, Math.min(reportedLastPage ?? Infinity, target.page - 1));
           resultRef.current = { ...previous, lastPage };
           setResult(resultRef.current);
@@ -179,25 +190,29 @@ export default function SearchPage(props: {
             : `第 ${target.page} 页没有结果，仍显示第 ${previous.target.page} 页。` });
           return;
         }
-        const ids = resultIds(data.content);
-        if (ids && ids === resultIds(previous.data.content)) {
-          throw new Error("服务器返回了与当前页相同的结果");
+        if (ids && reportedLastPage != null && reportedLastPage > previous.target.page && reportedLastPage < target.page) {
+          const last = await fetchPage(reportedLastPage);
+          if (pendingRef.current !== request) return;
+          if (Number(last?.total) === total && Array.isArray(last.content) && resultIds(last.content) === ids) {
+            resolvedTarget = { ...target, page: reportedLastPage };
+            confirmedLastPage = reportedLastPage;
+            data = last;
+          }
         }
       }
 
-      const pageSize = target.page === 1 ? data.content.length || undefined : previous?.pageSize;
-      const lastPage = !data.content.length ? target.page
-        : pageSize && Number.isSafeInteger(total) && total >= data.content.length
-          ? Math.max(target.page, Math.ceil(total / pageSize))
-          : previous?.lastPage;
-      const nextResult = { target, data, pageSize, lastPage };
+      const pageSize = resolvedTarget.page === 1 ? data.content.length || undefined : previous?.pageSize;
+      const lastPage = confirmedLastPage ?? (!data.content.length ? resolvedTarget.page
+        : previous && resolvedTarget.page !== previous.target.page &&
+          previous.lastPage != null && resolvedTarget.page <= previous.lastPage ? previous.lastPage : undefined);
+      const nextResult = { target: resolvedTarget, data, pageSize, lastPage };
       resultRef.current = nextResult;
       setResult(nextResult);
       setFeedback(null);
-      if (updateUrl) {
-        setSearchParams({ q: target.query, sort: target.sort, page: String(target.page) }, { replace: true });
+      if (updateUrl || resolvedTarget !== target) {
+        setSearchParams({ q: resolvedTarget.query, sort: resolvedTarget.sort, page: String(resolvedTarget.page) }, { replace: true });
       }
-      if (previous && target.page !== previous.target.page) {
+      if (previous && resolvedTarget.page !== previous.target.page) {
         window.requestAnimationFrame(() => {
           if (resultRef.current === nextResult && !pendingRef.current) {
             resultListRef.current?.scrollIntoView({ block: "start" });
@@ -291,6 +306,7 @@ export default function SearchPage(props: {
   const pageTarget = feedback?.kind === "loading" ? feedback.target : result?.target;
   const lastPage = result && pageTarget && sameSearch(result.target, pageTarget) ? result.lastPage : undefined;
   const list = result?.data.content ?? [];
+  const atLastPage = Boolean(list.length && lastPage != null && pageTarget?.page === lastPage);
   const showEmpty = !list.length && feedback?.kind !== "loading" && feedback?.kind !== "error";
 
   return (
@@ -449,7 +465,7 @@ export default function SearchPage(props: {
           <div role="status" className="text-sm text-zinc-600">
             {feedback?.kind === "loading" ? (
               `${feedback.cancelledPage == null ? "" : `已取消加载第 ${feedback.cancelledPage} 页，`}正在加载第 ${feedback.target.page} 页…`
-            ) : feedback?.kind === "notice" ? feedback.message : null}
+            ) : feedback?.kind === "notice" ? feedback.message : !feedback && atLastPage ? "已到最后一页。" : null}
           </div>
         </div>
 

@@ -79,6 +79,22 @@ async function expectDisplayed(page: Page, number: number) {
   await expect(page.getByRole("button", { name: item(number).name, exact: true })).toBeVisible();
 }
 
+test.describe("search pagination on mobile", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("next remains usable when the reported total looks like one page", async ({ page }) => {
+    await openSearch(page, 1);
+    const next = page.getByRole("button", { name: "下一页" });
+    await expect(next).toBeEnabled();
+    await next.tap();
+    await waitForRequests(page, [1, 2]);
+    await expect(page.getByRole("status")).toHaveText("正在加载第 2 页…");
+    await expectDisplayed(page, 1);
+    await reply(page, 2, { total: 1, content: [item(2)] });
+    await expectDisplayed(page, 2);
+  });
+});
+
 test("rapid next clicks cancel page two and ignore its late response", async ({ page }) => {
   await openSearch(page);
   const next = page.getByRole("button", { name: "下一页" });
@@ -97,7 +113,7 @@ test("rapid next clicks cancel page two and ignore its late response", async ({ 
 
   await reply(page, 3, { total: 3, content: [item(3)] });
   await expectDisplayed(page, 3);
-  await expect(next).toBeDisabled();
+  await expect(next).toBeEnabled();
   await reply(page, 2, { total: 3, content: [item(2)] });
   await expectDisplayed(page, 3);
   await expect(page.getByRole("button", { name: item(2).name, exact: true })).toHaveCount(0);
@@ -162,12 +178,47 @@ test("a duplicate server page is reported and does not advance the displayed pag
 });
 
 test("an empty page stays on the current page when the server confirms the end", async ({ page }) => {
-  await openSearch(page);
+  await openSearch(page, 1);
   const next = page.getByRole("button", { name: "下一页" });
   await next.click();
   await waitForRequests(page, [1, 2]);
   await reply(page, 2, { total: 1, content: [] });
   await expect(page.getByRole("status")).toHaveText("已到最后一页。");
   await expectDisplayed(page, 1);
+  await expect(next).toBeDisabled();
+});
+
+test("a server that repeats the actual last page confirms the boundary", async ({ page }) => {
+  await openSearch(page, 2);
+  const next = page.getByRole("button", { name: "下一页" });
+  await next.click();
+  await waitForRequests(page, [1, 2]);
+  await reply(page, 2, { total: 2, content: [item(2)] });
+  await expectDisplayed(page, 2);
+
+  await next.click();
+  await waitForRequests(page, [1, 2, 3]);
+  await reply(page, 3, { total: 2, content: [item(2)] });
+  await expect(page.getByRole("status")).toHaveText("已到最后一页。");
+  await expectDisplayed(page, 2);
+  await expect(next).toBeDisabled();
+});
+
+test("skipping past the end displays the verified last page instead of the requested page", async ({ page }) => {
+  await openSearch(page, 2);
+  const next = page.getByRole("button", { name: "下一页" });
+  const status = page.getByRole("status");
+  await next.click();
+  await waitForRequests(page, [1, 2]);
+  await next.click();
+  await waitForRequests(page, [1, 2, 3]);
+  await expect(status).toHaveText("已取消加载第 2 页，正在加载第 3 页…");
+  await reply(page, 2, { error: "cancelled" });
+  await reply(page, 3, { total: 2, content: [item(2)] });
+  await waitForRequests(page, [1, 2, 3, 2]);
+  await expectDisplayed(page, 1);
+  await reply(page, 2, { total: 2, content: [item(2)] });
+  await expectDisplayed(page, 2);
+  await expect(status).toHaveText("已到最后一页。");
   await expect(next).toBeDisabled();
 });
