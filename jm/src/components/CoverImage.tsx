@@ -26,9 +26,7 @@ async function fetchCover(src: string): Promise<string> {
   const task = (async () => {
     const { invoke, convertFileSrc } = await import("@tauri-apps/api/core");
     const path = await invoke<string>("api_cover_cache", { url: src });
-    const url = convertFileSrc(path, "jmcache");
-    coverCache.set(src, url);
-    return url;
+    return convertFileSrc(path, "jmcache");
   })();
 
   coverFetches.set(src, task);
@@ -39,46 +37,58 @@ async function fetchCover(src: string): Promise<string> {
   }
 }
 
-export default function CoverImage(props: CoverImageProps) {
-  const source = props.src?.trim() ?? "";
-  const [resolved, setResolved] = useState<{ source: string; url: string | null }>(() => ({
-    source,
-    url: immediateCover(source),
-  }));
+function ResolvedCover({ source, alt, className }: Omit<CoverImageProps, "src"> & { source: string }) {
+  const [url, setUrl] = useState(() => immediateCover(source));
+  const [retryAt, setRetryAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const immediate = immediateCover(source);
     if (!source || immediate) {
-      setResolved({ source, url: immediate });
+      setUrl(immediate);
       return;
     }
-    setResolved({ source, url: null });
     void (async () => {
       try {
         const url = await fetchCover(source);
-        if (!cancelled) setResolved({ source, url });
+        if (!cancelled) setUrl(url);
       } catch {
-        if (!cancelled) setResolved({ source, url: source });
+        if (!cancelled) setUrl(source);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [source]);
+  }, [source, retryAt]);
 
-  const src = resolved.source === source ? resolved.url : immediateCover(source);
-  if (!src) {
-    return <div className={props.className} />;
+  if (!url) {
+    return <div className={className} />;
   }
+  const localCover = url !== source;
+  const imageSrc = localCover && retryAt != null ? `${url.split("?")[0]}?cover-retry=${retryAt}` : url;
 
   return (
     <img
-      src={src}
-      alt={props.alt ?? ""}
-      className={props.className}
+      src={imageSrc}
+      alt={alt ?? ""}
+      className={className}
       loading="lazy"
       decoding="async"
+      onLoad={localCover ? () => { coverCache.set(source, imageSrc); } : undefined}
+      onError={localCover ? () => {
+        if (coverCache.get(source) === imageSrc) coverCache.delete(source);
+        if (retryAt != null) {
+          setUrl(source);
+        } else {
+          setUrl(null);
+          setRetryAt(Date.now());
+        }
+      } : undefined}
     />
   );
+}
+
+export default function CoverImage({ src, ...props }: CoverImageProps) {
+  const source = src?.trim() ?? "";
+  return <ResolvedCover key={source} source={source} {...props} />;
 }

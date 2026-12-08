@@ -1,5 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 mod album_tags;
+mod cover_cache;
 mod reader_network;
 
 use reader_network::{cancelable, ReaderNetworkReporter};
@@ -24,7 +25,6 @@ static LOG_WRITER: OnceLock<Mutex<LogWriter>> = OnceLock::new();
 static LOG_LINE_COUNT: AtomicUsize = AtomicUsize::new(0);
 static LOG_LEVEL: OnceLock<LogLevel> = OnceLock::new();
 static APP_CONFIG: OnceLock<Mutex<AppConfig>> = OnceLock::new();
-static COVER_SEMAPHORE: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
 static REGISTER_COOKIE_JAR: OnceLock<Arc<reqwest::cookie::Jar>> = OnceLock::new();
 static JM_API_BASES: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 static JM_API_BASE_INDEX: AtomicUsize = AtomicUsize::new(0);
@@ -3745,69 +3745,13 @@ async fn api_category_search(
 
 #[tauri::command]
 async fn api_cover_cache(url: String, app: tauri::AppHandle) -> Result<String, String> {
-    let url = url.trim().to_string();
+    let url = url.trim();
     if url.is_empty() {
         return Err("empty url".to_string());
     }
-
-    let _permit = cover_semaphore()
-        .acquire()
-        .await
-        .map_err(|_| "cover cache queue closed".to_string())?;
-
-    let base = resolve_read_cache_dir(&app)?;
-    let cover_dir = base.join("cover");
-    std::fs::create_dir_all(&cover_dir).map_err(|e| format!("mkdir failed: {e}"))?;
-
-    let clean_url = url.split('#').next().unwrap_or(&url);
-    let clean_url = clean_url.split('?').next().unwrap_or(clean_url);
-    let ext = std::path::Path::new(clean_url)
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| sanitize_path_component(s))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "jpg".to_string());
-    let hash = md5_hex(&url);
-    let file_name = format!("{hash}.{ext}");
-    let out_path = cover_dir.join(file_name);
-
-    if out_path.exists() {
-        return Ok(out_path.to_string_lossy().to_string());
-    }
-
-    let client = http_client()?;
-    let mut last_err = None::<String>;
-    for attempt in 0..3 {
-        let resp = client
-            .get(&url)
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await;
-        match resp {
-            Ok(resp) => {
-                let status = resp.status();
-                if !status.is_success() {
-                    last_err = Some(format!("http status {}", status.as_u16()));
-                } else {
-                    let bytes = resp
-                        .bytes()
-                        .await
-                        .map_err(|e| format!("read body failed: {e}"))?;
-                    std::fs::write(&out_path, &bytes)
-                        .map_err(|e| format!("write cache failed: {e}"))?;
-                    return Ok(out_path.to_string_lossy().to_string());
-                }
-            }
-            Err(e) => {
-                last_err = Some(format!("request failed: {e}"));
-            }
-        }
-        if attempt < 2 {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-        }
-    }
-
-    Err(last_err.unwrap_or_else(|| "request failed".to_string()))
+    let dir = resolve_read_cache_dir(&app)?.join("cover");
+    let path = cover_cache::load_cover(&dir, url, http_client).await?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -4553,10 +4497,6 @@ fn resolve_read_cache_dir<R: tauri::Runtime>(
     Ok(p)
 }
 
-fn cover_semaphore() -> &'static tokio::sync::Semaphore {
-    COVER_SEMAPHORE.get_or_init(|| tokio::sync::Semaphore::new(4))
-}
-
 fn resolve_data_dir() -> Result<std::path::PathBuf, String> {
     if let Ok(dir) = std::env::var("JM_DATA_DIR") {
         let p = std::path::PathBuf::from(dir);
@@ -4597,13 +4537,8 @@ fn jmcache_protocol<R: tauri::Runtime>(
     use tauri::http::{Response, StatusCode};
 
     let app = ctx.app_handle();
-    let uri = request.uri().to_string();
-    let path_part = uri
-        .split("://")
-        .nth(1)
-        .and_then(|s| s.splitn(2, '/').nth(1))
-        .unwrap_or("");
-    let path_part = path_part.strip_prefix('/').unwrap_or(path_part);
+    let path = request.uri().path();
+    let path_part = path.strip_prefix('/').unwrap_or(path);
 
     let decoded = match urlencoding::decode(path_part) {
         Ok(s) => s.into_owned(),

@@ -1956,6 +1956,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-edge-to-edge",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "urlencoding",
  "zip",
