@@ -303,6 +303,7 @@ function FavoritesRoute(props: { session: Session; onAuthExpired: () => void }) 
       session={props.session}
       onAuthExpired={props.onAuthExpired}
       onOpenComic={openComic}
+      onOpenTag={(tag) => navigate(tagSearchPath(tag))}
       onOpenReader={openReader}
     />
   );
@@ -407,6 +408,10 @@ function SearchRoute(props: { session: Session; onAuthExpired: () => void }) {
   return <SearchPage session={props.session} onAuthExpired={props.onAuthExpired} onOpenComic={openComic} />;
 }
 
+function tagSearchPath(tag: string) {
+  return `/home/search?${new URLSearchParams({ q: tag, mode: "tag", page: "1" })}`;
+}
+
 function DetailRoute(props: { session: Session; onAuthExpired: () => void }) {
   const { aid } = useParams();
   const navigate = useNavigate();
@@ -423,6 +428,7 @@ function DetailRoute(props: { session: Session; onAuthExpired: () => void }) {
         else navigate(-1);
       }}
       onAuthExpired={props.onAuthExpired}
+      onOpenTag={(tag) => navigate(tagSearchPath(tag))}
       onOpenSearch={(query) => {
         try {
           localStorage.setItem("jm_search_prefill", query);

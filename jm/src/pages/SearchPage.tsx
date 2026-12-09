@@ -9,7 +9,7 @@ import ListViewToggle from "../components/ListViewToggle";
 import { getImgBase } from "../config/endpoints";
 
 type SearchSort = "mr" | "mv" | "mp" | "tf";
-type SearchTarget = { query: string; sort: SearchSort; page: number };
+type SearchTarget = { query: string; sort: SearchSort; page: number; tagsOnly?: boolean };
 type SearchResponse = { total?: number | string; content: any[] };
 type SearchResult = { target: SearchTarget; data: SearchResponse; pageSize?: number; lastPage?: number };
 type SearchRequest = { id: string; target: SearchTarget };
@@ -19,7 +19,7 @@ type SearchFeedback =
   | { kind: "notice"; message: string };
 
 function sameSearch(left: SearchTarget, right: SearchTarget) {
-  return left.query === right.query && left.sort === right.sort;
+  return left.query === right.query && left.sort === right.sort && Boolean(left.tagsOnly) === Boolean(right.tagsOnly);
 }
 
 function samePage(left: SearchTarget, right: SearchTarget) {
@@ -156,6 +156,7 @@ export default function SearchPage(props: {
         searchQuery: target.query,
         sort: target.sort,
         page: String(page),
+        tagsOnly: Boolean(target.tagsOnly),
         cookies: props.session.cookies,
       });
       let data = await fetchPage(target.page);
@@ -210,7 +211,9 @@ export default function SearchPage(props: {
       setResult(nextResult);
       setFeedback(null);
       if (updateUrl || resolvedTarget !== target) {
-        setSearchParams({ q: resolvedTarget.query, sort: resolvedTarget.sort, page: String(resolvedTarget.page) }, { replace: true });
+        const params = new URLSearchParams({ q: resolvedTarget.query, sort: resolvedTarget.sort, page: String(resolvedTarget.page) });
+        if (resolvedTarget.tagsOnly) params.set("mode", "tag");
+        setSearchParams(params, { replace: true });
       }
       if (previous && resolvedTarget.page !== previous.target.page) {
         window.requestAnimationFrame(() => {
@@ -267,6 +270,7 @@ export default function SearchPage(props: {
         query: (params.get("q") ?? "").trim(),
         sort,
         page: Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1,
+        tagsOnly: params.get("mode") === "tag",
       };
       let prefill = "";
       try {
@@ -312,7 +316,7 @@ export default function SearchPage(props: {
   return (
     <div className="flex flex-col gap-3">
       <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
-        搜索 ·{" "}
+        {(result ? result.target.tagsOnly : pageTarget?.tagsOnly) ? "标签搜索" : "搜索"} ·{" "}
         {result ? `${result.data.total != null ? `共 ${String(result.data.total)} 条 · ` : ""}第 ${result.target.page} 页` : "—"}
       </div>
 
@@ -427,7 +431,7 @@ export default function SearchPage(props: {
               setSearchSort(next);
               savePrefs({ sort: next });
               if (target) {
-                void requestSearch({ query: target.query, sort: next, page: 1 });
+                void requestSearch({ ...target, sort: next, page: 1 });
               }
             }}
           >

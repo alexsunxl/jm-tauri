@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import useSWR from "swr";
-import { ArrowLeft, BookOpen, Bookmark, Download, Loader2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Bookmark, Download, Loader2, Star } from "lucide-react";
 
 import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
@@ -23,6 +23,7 @@ import {
 import type { ReadingTarget } from "../reading/navigation";
 import Loading from "../components/Loading";
 import CoverImage from "../components/CoverImage";
+import { onlineTagError, useOnlineFavoriteTags } from "../favorites/onlineTags";
 
 type Album = {
   id: string | number;
@@ -260,6 +261,7 @@ export default function ComicDetailPage(props: {
   onBack: () => void;
   onAuthExpired: () => void;
   onOpenSearch: (query: string) => void;
+  onOpenTag: (tag: string) => void;
   onOpenReader: (target: ReadingTarget, startPage?: number) => void;
 }) {
   const [toggleBusy, setToggleBusy] = useState(false);
@@ -387,7 +389,11 @@ export default function ComicDetailPage(props: {
   const title = album?.name ?? `漫画 ${props.aid}`;
   const authorText = useMemo(() => toText(album?.author), [album?.author]);
   const authorList = useMemo(() => normalizeAuthorList(album?.author), [album?.author]);
-  const tags = useMemo(() => (Array.isArray(album?.tags) ? album!.tags! : []), [album]);
+  const tags = useMemo(() => Array.isArray(album?.tags)
+    ? [...new Set(album.tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean))]
+    : [], [album]);
+  const onlineTags = useOnlineFavoriteTags(props.session, tags.length > 0);
+  const favoritesByTag = new Set(onlineTags.tags?.map(({ tag }) => tag));
   const singleChapterId = useMemo(() => {
     if (!isSingle) return "";
     return toNavigationId(chapters[0]?.id) || rootAid;
@@ -888,17 +894,29 @@ export default function ComicDetailPage(props: {
 
               <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
                 <div className="mb-3 text-sm font-medium text-ink">标签</div>
+                {onlineTags.error ? (
+                  <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-danger">
+                    <span>收藏标签加载失败：{onlineTagError(onlineTags.error)}</span>
+                    <button type="button" className="rounded-md border border-danger-line px-2 py-1 hover:bg-danger-soft"
+                      onClick={() => void onlineTags.refresh()}>重试同步标签</button>
+                  </div>
+                ) : null}
                 <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-ink-secondary">
                   {tags.length ? (
                     tags.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className="rounded-full border border-line bg-panel px-2 py-1 text-xs text-ink-secondary hover:bg-subtle"
-                        onClick={() => props.onOpenSearch(t)}
-                      >
-                        {t}
-                      </button>
+                      <span key={t} className="inline-flex max-w-full items-center overflow-hidden rounded-full border border-line bg-panel">
+                        <button type="button" className="min-w-0 truncate px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-subtle"
+                          onClick={() => props.onOpenTag(t)}>{t}</button>
+                        {onlineTags.signedIn ? (
+                          <button type="button" aria-pressed={favoritesByTag.has(t)}
+                            aria-label={`${favoritesByTag.has(t) ? "取消收藏标签" : "收藏标签"} ${t}`}
+                            className={`shrink-0 border-l border-line p-2 hover:bg-subtle disabled:opacity-60 ${favoritesByTag.has(t) ? "text-warning" : "text-ink-muted"}`}
+                            disabled={!onlineTags.tags || onlineTags.pendingTags.has(t)}
+                            onClick={() => void onlineTags.setFavorite(t, !favoritesByTag.has(t))}>
+                            <Star className={`h-3.5 w-3.5 ${favoritesByTag.has(t) ? "fill-current" : ""}`} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </span>
                     ))
                   ) : (
                     <span className="text-ink-subtle">—</span>

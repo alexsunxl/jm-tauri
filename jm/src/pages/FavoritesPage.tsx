@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 
 import type { Session } from "../auth/session";
@@ -10,11 +11,14 @@ import Loading from "../components/Loading";
 import { useToast } from "../components/Toast";
 import { getImgBase } from "../config/endpoints";
 import { getReadProgress } from "../reading/progress";
+import OnlineTagList from "../favorites/OnlineTagList";
+import { hasOnlineSession } from "../favorites/onlineTags";
 
 export default function FavoritesPage(props: {
   session: Session;
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
+  onOpenTag: (tag: string) => void;
   onOpenReader: (
     aid: string,
     chapterId: string,
@@ -23,6 +27,9 @@ export default function FavoritesPage(props: {
     startPage?: number,
   ) => void;
 }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tagsView = searchParams.get("view") === "tags";
+  const signedIn = hasOnlineSession(props.session);
   const viewKey = "jm_view_favorites";
   const [viewMode, setViewMode] = useState<"list" | "card">(() => {
     try {
@@ -54,7 +61,7 @@ export default function FavoritesPage(props: {
     isValidating,
     mutate,
   } = useSWR(
-    ["favorites", favoritePage, favoriteSort, favoriteFolderId, props.session.cookies],
+    tagsView || !signedIn ? null : ["favorites", favoritePage, favoriteSort, favoriteFolderId, props.session.cookies],
     async ([, page, sort, folderId, cookies]) => {
       const { invoke } = await import("@tauri-apps/api/core");
       return invoke<any>("api_favorites", {
@@ -211,9 +218,23 @@ export default function FavoritesPage(props: {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
-        收藏(在线) · {header}
+        <div>收藏(在线) · {tagsView ? "标签" : header || "漫画"}</div>
+        <div role="group" aria-label="收藏类型" className="mt-2 flex gap-2">
+          {([false, true] as const).map((tags) => (
+            <button key={String(tags)} type="button" aria-pressed={tags === tagsView}
+              className={`rounded-md border px-3 py-1.5 text-sm ${tags === tagsView ? "border-control bg-control text-on-control" : "border-line text-ink hover:bg-subtle"}`}
+              onClick={() => setSearchParams(tags ? { view: "tags" } : {}, { replace: true })}>
+              {tags ? "标签" : "漫画"}
+            </button>
+          ))}
+        </div>
       </div>
 
+      {tagsView && <OnlineTagList session={props.session} onOpenTag={props.onOpenTag} />}
+      {!tagsView && !signedIn && (
+        <p className="rounded-lg border border-line bg-panel p-4 text-sm text-ink-muted">登录账号后可查看在线漫画收藏。</p>
+      )}
+      <div hidden={tagsView || !signedIn}>
       <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel p-4 shadow-sm">
         <div className="mb-3 text-sm font-medium text-ink">列表</div>
 
@@ -449,6 +470,7 @@ export default function FavoritesPage(props: {
             })}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

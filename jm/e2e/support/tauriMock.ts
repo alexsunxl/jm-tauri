@@ -35,6 +35,8 @@ type MockAlbumChapter = {
 type MockOptions = {
   favorites?: MockFavorite[];
   searchItems?: MockSearchItem[];
+  onlineFavoriteTags?: string[];
+  failFirstOnlineTagUpdate?: boolean;
   latestItems?: MockLatestItem[];
   promoteBlocks?: unknown[];
   albumId?: string;
@@ -85,6 +87,8 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
   await page.addInitScript((payload: MockOptions) => {
     const favorites = Array.isArray(payload.favorites) ? payload.favorites : [];
     const searchItems = Array.isArray(payload.searchItems) ? payload.searchItems : [];
+    const onlineFavoriteTags = new Set(payload.onlineFavoriteTags ?? []);
+    let failOnlineTagUpdate = payload.failFirstOnlineTagUpdate === true;
     const latestItems = Array.isArray(payload.latestItems) ? payload.latestItems : [];
     const promoteBlocks = Array.isArray(payload.promoteBlocks) ? payload.promoteBlocks : [];
     const albumSeries = Array.isArray(payload.albumSeries) ? payload.albumSeries : [];
@@ -161,6 +165,7 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
     const cancelledScanIds = new Set<string>();
 
     (window as any).__mockInvokeCalls = [];
+    (window as any).__mockAddOnlineFavoriteTag = (tag: string) => onlineFavoriteTags.add(tag);
     const tagCache: Record<string, string[]> = {
       ...(payload.cachedFavoriteTags ?? {}),
       ...JSON.parse(localStorage.getItem("jm_mock_favorite_tags") ?? "{}"),
@@ -265,6 +270,22 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
             total: searchItems.length,
             content: searchItems,
           };
+        }
+        case "api_favorites": {
+          return { list: [], total: 0, folder_list: [] };
+        }
+        case "api_online_favorite_tags": {
+          return Array.from(onlineFavoriteTags, (tag) => ({ tag, updatedAt: "刚刚" }));
+        }
+        case "api_online_favorite_tag_set": {
+          if (failOnlineTagUpdate) {
+            failOnlineTagUpdate = false;
+            throw new Error("同步超时");
+          }
+          const tag = String(args?.tag);
+          if (args?.favorite === true) onlineFavoriteTags.add(tag);
+          else onlineFavoriteTags.delete(tag);
+          return null;
         }
         case "api_cover_cache": {
           return "/tmp/mock-cover.jpg";

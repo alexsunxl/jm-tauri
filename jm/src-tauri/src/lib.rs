@@ -2824,6 +2824,51 @@ mod tests {
             assert_eq!(cancelable(async { 2 }, Some(&other_window)).await, Ok(2));
         });
     }
+
+    #[test]
+    fn tag_requests_retry_with_a_trailing_slash_on_the_same_host() {
+        use std::io::{BufRead, BufReader};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{}{TAGS_FAVORITE_PATH}",
+            server.local_addr().unwrap()
+        );
+        let worker = std::thread::spawn(move || {
+            for (path, status) in [
+                ("/tags_favorite", "500 Internal Server Error"),
+                ("/tags_favorite/", "200 OK"),
+            ] {
+                let (mut stream, _) = server.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(4)))
+                    .unwrap();
+                let mut lines = BufReader::new(&mut stream).lines();
+                assert_eq!(
+                    lines.next().unwrap().unwrap(),
+                    format!("GET {path}?_=1 HTTP/1.1")
+                );
+                for line in lines {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+            }
+        });
+
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let response = send_tag_request(&url, |url| client.get(url).query(&[("_", "1")]))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+        });
+        worker.join().unwrap();
+    }
 }
 
 async fn api_get_encrypted(
@@ -2941,6 +2986,26 @@ async fn api_get_encrypted(
     Err(last_err.unwrap_or_else(|| "request failed".to_string()))
 }
 
+const TAGS_FAVORITE_PATH: &str = "/tags_favorite";
+const TAGS_FAVORITE_UPDATE_PATH: &str = "/tags_favorite_update";
+
+async fn send_tag_request(
+    url: &str,
+    build: impl Fn(&str) -> reqwest::RequestBuilder,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let response = build(url).timeout(Duration::from_secs(10)).send().await?;
+    let status = response.status();
+    if status.is_server_error() || matches!(status.as_u16(), 404 | 405) {
+        let alternate = format!("{}/", url.trim_end_matches('/'));
+        drop(response);
+        return build(&alternate)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await;
+    }
+    Ok(response)
+}
+
 async fn api_get_encrypted_with_query(
     path: &str,
     query: Option<String>,
@@ -2977,20 +3042,34 @@ async fn api_get_encrypted_with_query(
             }
         }
 
-        let resp = match client
-            .get(&url)
-            .header("tokenparam", tokenparam.clone())
-            .header("token", token.clone())
-            .header(
-                "user-agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
-            )
-            .header("accept-encoding", "identity")
-            .header("version", JM_APP_VERSION)
-            .header(reqwest::header::COOKIE, cookie_header(&cookies))
-            .send()
+        let build = |url: &str| {
+            client.get(url)
+                .header("tokenparam", tokenparam.clone())
+                .header("token", token.clone())
+                .header(
+                    "user-agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
+                )
+                .header("accept-encoding", "identity")
+                .header("version", JM_APP_VERSION)
+                .header(reqwest::header::COOKIE, cookie_header(&cookies))
+        };
+        let response = if path == TAGS_FAVORITE_PATH {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .to_string();
+            send_tag_request(&url, |url| {
+                build(url)
+                    .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                    .query(&[("_", &now)])
+            })
             .await
-        {
+        } else {
+            build(&url).send().await
+        };
+        let resp = match response {
             Ok(r) => r,
             Err(e) => {
                 let msg = format!("request failed: {e}");
@@ -3092,21 +3171,25 @@ async fn api_post_encrypted(
             path.trim_start_matches('/')
         );
 
-        let resp = match client
-            .post(&url)
-            .header("tokenparam", tokenparam.clone())
-            .header("token", token.clone())
-            .header(
-                "user-agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
-            )
-            .header("accept-encoding", "identity")
-            .header("version", JM_APP_VERSION)
-            .header(reqwest::header::COOKIE, cookie_header(&cookies))
-            .form(form)
-            .send()
-            .await
-        {
+        let build = |url: &str| {
+            client.post(url)
+                .header("tokenparam", tokenparam.clone())
+                .header("token", token.clone())
+                .header(
+                    "user-agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
+                )
+                .header("accept-encoding", "identity")
+                .header("version", JM_APP_VERSION)
+                .header(reqwest::header::COOKIE, cookie_header(&cookies))
+                .form(form)
+        };
+        let response = if path == TAGS_FAVORITE_UPDATE_PATH {
+            send_tag_request(&url, build).await
+        } else {
+            build(&url).send().await
+        };
+        let resp = match response {
             Ok(r) => r,
             Err(e) => {
                 let msg = format!("request failed: {e}");
@@ -3800,12 +3883,23 @@ async fn api_search(
     search_query: String,
     sort: String,
     page: String,
+    tags_only: Option<bool>,
     cookies: HashMap<String, String>,
     registry: tauri::State<'_, CancelRegistry>,
 ) -> Result<serde_json::Value, String> {
     let key = search_cancel_key(webview.label(), &request_id);
     let token = registry.token_for(&key);
-    cancelable(search_remote(search_query, sort, page, cookies), Some(&token)).await?
+    cancelable(
+        search_remote(
+            search_query,
+            sort,
+            page,
+            tags_only.unwrap_or(false),
+            cookies,
+        ),
+        Some(&token),
+    )
+    .await?
 }
 
 fn search_cancel_key(webview_label: &str, request_id: &str) -> String {
@@ -3825,6 +3919,7 @@ async fn search_remote(
     search_query: String,
     sort: String,
     page: String,
+    tags_only: bool,
     cookies: HashMap<String, String>,
 ) -> Result<serde_json::Value, String> {
     let ts = std::time::SystemTime::now()
@@ -3850,6 +3945,9 @@ async fn search_remote(
         );
         if page.trim() != "1" && !page.trim().is_empty() {
             url.push_str(&format!("&page={}", urlencoding::encode(page.trim())));
+        }
+        if tags_only {
+            url.push_str("&main_tag=3");
         }
 
         let resp = match client
@@ -5191,6 +5289,76 @@ async fn api_favorites(
     Err(last_err.unwrap_or_else(|| "request failed".to_string()))
 }
 
+#[derive(Deserialize, Serialize)]
+struct OnlineFavoriteTag {
+    tag: String,
+    #[serde(default, rename(serialize = "updatedAt"))]
+    updated_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OnlineFavoriteTags {
+    list: Vec<OnlineFavoriteTag>,
+}
+
+fn require_tag_session(cookies: &HashMap<String, String>) -> Result<(), String> {
+    if cookies.is_empty() {
+        return Err(api_error(
+            reqwest::StatusCode::UNAUTHORIZED,
+            401,
+            "请先登录",
+        ));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn api_online_favorite_tags(
+    cookies: HashMap<String, String>,
+) -> Result<Vec<OnlineFavoriteTag>, String> {
+    require_tag_session(&cookies)?;
+    let data = api_get_encrypted_with_query(TAGS_FAVORITE_PATH, None, cookies).await?;
+    let tags: OnlineFavoriteTags =
+        serde_json::from_value(data).map_err(|error| format!("无法读取收藏标签列表：{error}"))?;
+    let mut seen = std::collections::HashSet::new();
+    Ok(tags
+        .list
+        .into_iter()
+        .filter_map(|mut entry| {
+            entry.tag = entry.tag.trim().to_string();
+            (!entry.tag.is_empty() && seen.insert(entry.tag.clone())).then_some(entry)
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn api_online_favorite_tag_set(
+    tag: String,
+    favorite: bool,
+    cookies: HashMap<String, String>,
+) -> Result<(), String> {
+    require_tag_session(&cookies)?;
+    let tag = tag.trim();
+    if tag.is_empty() || tag.contains(',') {
+        return Err("标签为空或含有接口不支持的逗号".to_string());
+    }
+    let operation = if favorite { "add" } else { "remove" };
+    let data = api_post_encrypted(
+        TAGS_FAVORITE_UPDATE_PATH,
+        &[("type", operation), ("tags", tag)],
+        cookies,
+    )
+    .await?;
+    if data.get("status").and_then(serde_json::Value::as_str) == Some("ok") {
+        return Ok(());
+    }
+    Err(data
+        .get("msg")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("服务器未确认收藏操作")
+        .to_string())
+}
+
 #[tauri::command]
 async fn api_favorite_toggle(
     aid: String,
@@ -5392,6 +5560,8 @@ pub fn run() {
             api_read_cancel,
             api_favorites,
             api_favorite_toggle,
+            api_online_favorite_tags,
+            api_online_favorite_tag_set,
             api_favorite_folder_add,
             api_favorite_folder_del,
             api_favorite_folder_move
