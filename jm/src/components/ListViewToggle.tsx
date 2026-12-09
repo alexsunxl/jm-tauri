@@ -8,10 +8,10 @@ type ListViewToggleProps = {
 export default function ListViewToggle(props: ListViewToggleProps) {
   const isCard = props.value === "card";
   return (
-    <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-1 text-xs">
+    <div className="flex items-center gap-1 rounded-md border border-line bg-panel p-1 text-xs">
       <button
         type="button"
-        className={`h-7 rounded-md px-2 ${!isCard ? "bg-zinc-900 text-white" : "text-zinc-700"}`}
+        className={`h-7 rounded-md px-2 ${!isCard ? "bg-control text-on-control" : "text-ink-secondary"}`}
         onClick={() => props.onChange("list")}
       >
         <span className="flex items-center gap-1">
@@ -21,7 +21,7 @@ export default function ListViewToggle(props: ListViewToggleProps) {
       </button>
       <button
         type="button"
-        className={`h-7 rounded-md px-2 ${isCard ? "bg-zinc-900 text-white" : "text-zinc-700"}`}
+        className={`h-7 rounded-md px-2 ${isCard ? "bg-control text-on-control" : "text-ink-secondary"}`}
         onClick={() => props.onChange("card")}
       >
         <span className="flex items-center gap-1">

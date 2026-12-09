@@ -31,6 +31,8 @@ static JM_API_BASE_INDEX: AtomicUsize = AtomicUsize::new(0);
 // Android 应用内安装 APK 的 mini 插件句柄（UpdateApkPlugin，见 gen/android .../com/aa/jm/）
 #[cfg(target_os = "android")]
 static UPDATE_PLUGIN: OnceLock<tauri::plugin::PluginHandle<tauri::Wry>> = OnceLock::new();
+#[cfg(target_os = "android")]
+static APPEARANCE_PLUGIN: OnceLock<tauri::plugin::PluginHandle<tauri::Wry>> = OnceLock::new();
 static READ_PROGRESS_DB: OnceLock<Result<sled::Db, String>> = OnceLock::new();
 static FAVORITE_TAG_SEMAPHORE: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
 
@@ -1607,6 +1609,43 @@ async fn app_update_open(app: tauri::AppHandle, path: String) -> Result<(), Stri
             .open_path(trimmed, None::<&str>)
             .map_err(|e| format!("open path failed: {e}"))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AppearanceMode {
+    System,
+    Light,
+    Dark,
+}
+
+#[tauri::command]
+async fn app_set_appearance(
+    app: tauri::AppHandle,
+    mode: AppearanceMode,
+    dark: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, mode);
+        APPEARANCE_PLUGIN
+            .get()
+            .ok_or_else(|| "appearance plugin not ready".to_string())?
+            .run_mobile_plugin::<()>("setBars", serde_json::json!({ "dark": dark }))
+            .map_err(|error| error.to_string())?;
+    }
+    #[cfg(desktop)]
+    {
+        let _ = dark;
+        app.set_theme(match mode {
+            AppearanceMode::System => None,
+            AppearanceMode::Light => Some(tauri::Theme::Light),
+            AppearanceMode::Dark => Some(tauri::Theme::Dark),
+        });
+    }
+    #[cfg(target_os = "ios")]
+    let _ = (app, mode, dark);
+    Ok(())
 }
 
 #[tauri::command]
@@ -5211,6 +5250,18 @@ pub fn run() {
         .plugin(tauri_plugin_edge_to_edge::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("jm-appearance")
+                .setup(|_app, _api| {
+                    #[cfg(target_os = "android")]
+                    {
+                        let handle = _api.register_android_plugin("com.aa.jm", "AppearancePlugin")?;
+                        let _ = APPEARANCE_PLUGIN.set(handle);
+                    }
+                    Ok(())
+                })
+                .build(),
+        )
+        .plugin(
             // 应用内更新安装（Android 端 Kotlin 插件 UpdateApkPlugin 注册）
             tauri::plugin::Builder::<tauri::Wry, ()>::new("jm-updater")
                 .setup(|_app, _api| {
@@ -5285,6 +5336,7 @@ pub fn run() {
             app_update_check,
             app_update_download,
             app_update_open,
+            app_set_appearance,
             api_read_progress_upsert,
             api_read_progress_clear,
             api_read_progress_list,

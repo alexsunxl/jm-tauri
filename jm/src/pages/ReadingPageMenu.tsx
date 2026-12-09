@@ -18,7 +18,7 @@ function ChapterNavBar(props: {
       <div className="flex items-center justify-between gap-3">
         <button
           type="button"
-          className="h-10 flex-1 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-50"
+          className="h-10 flex-1 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-50"
           disabled={!prev}
           onClick={() => {
             if (!prev) return;
@@ -29,7 +29,7 @@ function ChapterNavBar(props: {
         </button>
         <button
           type="button"
-          className="h-10 flex-1 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-50"
+          className="h-10 flex-1 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-50"
           disabled={!next}
           onClick={() => {
             if (!next) return;
@@ -81,10 +81,10 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
       ].join(" ")}
     >
       <div className="mx-auto w-full min-w-0 max-w-[900px]" onClick={(e) => e.stopPropagation()}>
-        <div className="relative rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+        <div className="relative rounded-lg border border-line bg-panel p-4 shadow-sm">
           <button
             type="button"
-            className="absolute right-3 top-3 rounded-full p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 sm:hidden"
+            className="absolute right-3 top-3 rounded-full p-1 text-ink-subtle hover:bg-canvas hover:text-ink-secondary sm:hidden"
             onClick={(ev) => {
               ev.stopPropagation();
               props.onClose();
@@ -94,13 +94,13 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
           </button>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col">
-              <div className="text-base font-semibold text-zinc-900">阅读</div>
-              {props.chapterTitle ? <div className="text-sm text-zinc-600">{props.chapterTitle}</div> : null}
+              <div className="text-base font-semibold text-ink">阅读</div>
+              {props.chapterTitle ? <div className="text-sm text-ink-muted">{props.chapterTitle}</div> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
               <button
                 type="button"
-                className="flex h-9 items-center justify-center rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                className="flex h-9 items-center justify-center rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
                 disabled={props.localFavBusy}
                 onClick={(ev) => {
                   ev.stopPropagation();
@@ -114,7 +114,7 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
               </button>
               <button
                 type="button"
-                className="flex h-9 items-center justify-center rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+                className="flex h-9 items-center justify-center rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
                 onClick={(ev) => {
                   ev.stopPropagation();
                   props.onGoHome();
@@ -127,7 +127,7 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
               </button>
               <button
                 type="button"
-                className="flex h-9 items-center justify-center rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+                className="flex h-9 items-center justify-center rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
                 onClick={(ev) => {
                   ev.stopPropagation();
                   props.onBack();
@@ -145,25 +145,25 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
             chapterId={props.chapterId}
             onOpenChapter={props.onOpenChapter}
           />
-          <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-200 px-3 py-2">
+          <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-md border border-line px-3 py-2">
             <span className="min-w-0">
-              <span className="block text-sm font-medium text-zinc-900">连续阅读</span>
-              <span className="block text-xs text-zinc-500">相邻章节预加载并保留滚动边界</span>
+              <span className="block text-sm font-medium text-ink">连续阅读</span>
+              <span className="block text-xs text-ink-subtle">相邻章节预加载并保留滚动边界</span>
             </span>
             <input
               type="checkbox"
               checked={props.continuousReading}
               onChange={(event) => props.onContinuousReadingChange(event.currentTarget.checked)}
-              className="h-4 w-4 flex-none accent-zinc-900"
+              className="h-4 w-4 flex-none accent-control"
             />
           </label>
           <div className="mt-3 hidden sm:block">
-            <div className="text-sm text-zinc-700">
+            <div className="text-sm text-ink-secondary">
               当前漫画大小（局部）：{" "}
-              <span className="font-medium text-zinc-900">
+              <span className="font-medium text-ink">
                 {props.localScale != null ? Math.round(props.localScale * 100) : 100}%
               </span>
-              <span className="ml-2 text-xs text-zinc-500">
+              <span className="ml-2 text-xs text-ink-subtle">
                 实际 {Math.round(props.effectiveScale * 100)}%
               </span>
             </div>
@@ -182,14 +182,14 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
             <div className="mt-2 flex items-center gap-2">
               <button
                 type="button"
-                className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs hover:bg-zinc-50"
+                className="h-8 rounded-md border border-line bg-panel px-2 text-xs hover:bg-subtle"
                 onClick={props.onLocalScaleReset}
               >
                 重置局部（{props.defaultScalePercent}%）
               </button>
               <button
                 type="button"
-                className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs hover:bg-zinc-50"
+                className="h-8 rounded-md border border-line bg-panel px-2 text-xs hover:bg-subtle"
                 onClick={props.onLocalScaleFollow}
               >
                 跟随全局
@@ -198,9 +198,9 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
           </div>
 
           <div className="mt-4 hidden sm:block">
-            <div className="text-sm text-zinc-700">
+            <div className="text-sm text-ink-secondary">
               滚动倍率（全局）：{" "}
-              <span className="font-medium text-zinc-900">
+              <span className="font-medium text-ink">
                 {props.wheelMultiplier.toFixed(1)}x
               </span>
             </div>
@@ -213,7 +213,7 @@ export default function ReadingPageMenu(props: ReadingPageMenuProps) {
               onChange={(e) => props.onWheelMultiplierChange(Number(e.currentTarget.value))}
               className="mt-2 w-full"
             />
-            <div className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
+            <div className="mt-2 flex items-center gap-2 text-xs text-ink-subtle">
               <div>1.0x</div>
               <div>6.0x</div>
             </div>

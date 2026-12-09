@@ -2,7 +2,7 @@ export default function Loading(props: { className?: string }) {
   return (
     <div
       className={[
-        "flex flex-col items-center justify-center gap-3 py-6 text-sm text-zinc-600",
+        "flex flex-col items-center justify-center gap-3 py-6 text-sm text-ink-muted",
         props.className ?? "",
       ].join(" ")}
     >

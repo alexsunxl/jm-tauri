@@ -311,18 +311,18 @@ export default function SearchPage(props: {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
         搜索 ·{" "}
         {result ? `${result.data.total != null ? `共 ${String(result.data.total)} 条 · ` : ""}第 ${result.target.page} 页` : "—"}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">条件</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">条件</div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <input
               ref={queryInputRef}
-              className="h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm"
+              className="h-9 w-full rounded-md border border-line bg-panel px-3 text-sm"
               placeholder="输入关键词 / JM12345"
               value={queryInput}
               onFocus={() => {
@@ -363,9 +363,9 @@ export default function SearchPage(props: {
             {historyOpen ? (
               <div
                 ref={dropdownRef}
-                className="absolute left-0 right-0 top-10 z-20 max-h-[280px] overflow-auto rounded-md border border-zinc-200 bg-white shadow-sm"
+                className="absolute left-0 right-0 top-10 z-20 max-h-[280px] overflow-auto rounded-md border border-line bg-panel shadow-sm"
               >
-                <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2 text-xs text-zinc-600">
+                <div className="flex items-center justify-between border-b border-line-soft px-3 py-2 text-xs text-ink-muted">
                   <div>搜索记录</div>
                 </div>
                 <div className="p-1">
@@ -375,7 +375,7 @@ export default function SearchPage(props: {
                       ? history.filter((h) => h.toLowerCase().includes(needle))
                       : history;
                     if (!items.length) {
-                      return <div className="px-3 py-2 text-sm text-zinc-500">暂无记录</div>;
+                      return <div className="px-3 py-2 text-sm text-ink-subtle">暂无记录</div>;
                     }
                     return (
                       <div className="flex flex-wrap gap-2 p-2">
@@ -383,7 +383,7 @@ export default function SearchPage(props: {
                           <button
                             key={h}
                             type="button"
-                            className="group flex max-w-full items-center gap-1 rounded-full border border-zinc-200 bg-white px-2 py-1 text-left text-sm text-zinc-900 hover:bg-zinc-50"
+                            className="group flex max-w-full items-center gap-1 rounded-full border border-line bg-panel px-2 py-1 text-left text-sm text-ink hover:bg-subtle"
                             onClick={() => {
                               setQueryInput(h);
                               setHistoryOpen(false);
@@ -392,7 +392,7 @@ export default function SearchPage(props: {
                             title={h}
                           >
                             <span className="block max-w-[200px] truncate">{h}</span>
-                            <span className="ml-1 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700">
+                            <span className="ml-1 inline-flex h-5 w-5 flex-none items-center justify-center rounded-full text-ink-faint hover:bg-canvas hover:text-ink-secondary">
                               <button
                                 type="button"
                                 className="flex h-5 w-5 items-center justify-center"
@@ -419,7 +419,7 @@ export default function SearchPage(props: {
             ) : null}
           </div>
           <select
-            className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            className="h-9 rounded-md border border-line bg-panel px-2 text-sm"
             value={searchSort}
             onChange={(e) => {
               const next = e.currentTarget.value as SearchSort;
@@ -438,7 +438,7 @@ export default function SearchPage(props: {
           </select>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
             onClick={() => submitSearch(queryInput, searchSort)}
           >
             搜索
@@ -448,7 +448,7 @@ export default function SearchPage(props: {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
             onClick={() => movePage(-1)}
             disabled={!pageTarget || pageTarget.page <= 1}
           >
@@ -456,13 +456,13 @@ export default function SearchPage(props: {
           </button>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
             onClick={() => movePage(1)}
             disabled={!pageTarget || (lastPage != null && pageTarget.page >= lastPage)}
           >
             下一页
           </button>
-          <div role="status" className="text-sm text-zinc-600">
+          <div role="status" className="text-sm text-ink-muted">
             {feedback?.kind === "loading" ? (
               `${feedback.cancelledPage == null ? "" : `已取消加载第 ${feedback.cancelledPage} 页，`}正在加载第 ${feedback.target.page} 页…`
             ) : feedback?.kind === "notice" ? feedback.message : !feedback && atLastPage ? "已到最后一页。" : null}
@@ -470,11 +470,11 @@ export default function SearchPage(props: {
         </div>
 
         {feedback?.kind === "error" ? (
-          <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+          <div className="mt-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
             <p role="alert">第 {feedback.target.page} 页加载失败：{feedback.message}</p>
             <button
               type="button"
-              className="mt-2 rounded-md border border-red-200 px-2 py-1 hover:bg-red-50"
+              className="mt-2 rounded-md border border-danger-line px-2 py-1 hover:bg-danger-soft"
               onClick={() => void requestSearch(feedback.target)}
             >
               重试第 {feedback.target.page} 页
@@ -483,15 +483,15 @@ export default function SearchPage(props: {
         ) : null}
       </div>
 
-      <div ref={resultListRef} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-zinc-900">
+      <div ref={resultListRef} className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-ink">
           <div>结果</div>
           <ListViewToggle value={viewMode} onChange={setViewMode} />
         </div>
         {viewMode === "card" ? (
           <div className="mt-3">
             {showEmpty ? (
-              <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+              <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle">
                 暂无结果
               </div>
             ) : null}
@@ -515,11 +515,11 @@ export default function SearchPage(props: {
                 return (
                   <div
                     key={`${aid}-${idx}`}
-                    className="flex flex-col overflow-hidden rounded-md border border-zinc-200 bg-white"
+                    className="flex flex-col overflow-hidden rounded-md border border-line bg-panel"
                   >
                     <button
                       type="button"
-                      className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100"
+                      className="relative aspect-[3/4] w-full overflow-hidden bg-canvas"
                       onClick={() => aid && props.onOpenComic(aid)}
                       disabled={!aid}
                     >
@@ -528,16 +528,16 @@ export default function SearchPage(props: {
                     <div className="flex flex-1 flex-col gap-1 p-2">
                       <button
                         type="button"
-                        className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="line-clamp-2 text-left text-sm font-medium text-ink hover:underline"
                         onClick={() => aid && props.onOpenComic(aid)}
                         disabled={!aid}
                       >
                         {title}
                       </button>
-                      <div className="truncate text-xs text-zinc-600">
+                      <div className="truncate text-xs text-ink-muted">
                         {author ? `作者：${author}` : "作者：—"}
                       </div>
-                      <div className="truncate text-xs text-zinc-500">AID：{aid || "—"}</div>
+                      <div className="truncate text-xs text-ink-subtle">AID：{aid || "—"}</div>
                     </div>
                   </div>
                 );
@@ -572,22 +572,22 @@ export default function SearchPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-md border border-line bg-panel px-3 py-2"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
+                    <div className="h-16 w-12 flex-none overflow-hidden rounded bg-canvas">
                       <CoverImage src={cover} alt={title} className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0">
                       <button
                         type="button"
-                        className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="line-clamp-2 text-left text-sm font-medium text-ink hover:underline"
                         onClick={() => aid && props.onOpenComic(aid)}
                         disabled={!aid}
                       >
                         {title}
                       </button>
-                      <div className="mt-1 text-xs text-zinc-600">
+                      <div className="mt-1 text-xs text-ink-muted">
                         {author ? `作者：${author} · ` : ""}
                         {category ? `分类：${category} · ` : ""}
                         AID：{aid || "—"}
@@ -596,7 +596,7 @@ export default function SearchPage(props: {
                   </div>
                   <button
                     type="button"
-                    className="h-8 flex-none rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                    className="h-8 flex-none rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle disabled:opacity-60"
                     onClick={() => aid && props.onOpenComic(aid)}
                     disabled={!aid}
                   >
@@ -605,7 +605,7 @@ export default function SearchPage(props: {
                 </div>
               );
             })}
-            {showEmpty ? <div className="text-sm text-zinc-600">暂无结果</div> : null}
+            {showEmpty ? <div className="text-sm text-ink-muted">暂无结果</div> : null}
           </div>
         )}
       </div>

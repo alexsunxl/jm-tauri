@@ -147,12 +147,12 @@ function HomeLatestSkeleton(props: { viewMode: "list" | "card" }) {
         {Array.from({ length: 4 }, (_, idx) => (
           <div
             key={idx}
-            className="flex h-[82px] animate-pulse items-center gap-3 rounded-md border border-zinc-200 px-3 py-2"
+            className="flex h-[82px] animate-pulse items-center gap-3 rounded-md border border-line px-3 py-2"
           >
-            <div className="h-16 w-12 flex-none rounded bg-zinc-200" />
+            <div className="h-16 w-12 flex-none rounded bg-pressed" />
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="h-4 w-2/3 rounded bg-zinc-200" />
-              <div className="h-3 w-1/2 rounded bg-zinc-100" />
+              <div className="h-4 w-2/3 rounded bg-pressed" />
+              <div className="h-3 w-1/2 rounded bg-canvas" />
             </div>
           </div>
         ))}
@@ -163,12 +163,12 @@ function HomeLatestSkeleton(props: { viewMode: "list" | "card" }) {
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3" role="status" aria-label="最近更新加载中">
       {Array.from({ length: 6 }, (_, idx) => (
-        <div key={idx} className="animate-pulse overflow-hidden rounded-md border border-zinc-200">
-          <div className="aspect-[3/4] bg-zinc-200" />
+        <div key={idx} className="animate-pulse overflow-hidden rounded-md border border-line">
+          <div className="aspect-[3/4] bg-pressed" />
           <div className="space-y-2 p-2">
-            <div className="h-4 w-4/5 rounded bg-zinc-200" />
-            <div className="h-3 w-3/5 rounded bg-zinc-100" />
-            <div className="h-3 w-2/5 rounded bg-zinc-100" />
+            <div className="h-4 w-4/5 rounded bg-pressed" />
+            <div className="h-3 w-3/5 rounded bg-canvas" />
+            <div className="h-3 w-2/5 rounded bg-canvas" />
           </div>
         </div>
       ))}
@@ -283,25 +283,25 @@ export default function HomePage(props: {
 
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col justify-center gap-3 md:min-h-0 md:justify-start">
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-zinc-900">
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-ink">
           <div>最近更新</div>
           <ListViewToggle value={viewMode} onChange={setViewMode} />
         </div>
         {latestErrorText && latest === null ? (
-          <div className="rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+          <div className="rounded-md border border-line bg-panel p-2 text-sm text-danger">
             最近更新加载失败：{latestErrorText}
           </div>
         ) : latest === null ? (
           <HomeLatestSkeleton viewMode={viewMode} />
         ) : latestCards.length === 0 ? (
-          <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+          <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle">
             暂无更新
           </div>
         ) : (
           <>
             {latestErrorText ? (
-              <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
+              <div className="mb-3 rounded-md border border-warning-line bg-warning-soft p-2 text-sm text-warning">
                 最近更新刷新失败，正在显示上次内容：{latestErrorText}
               </div>
             ) : null}
@@ -310,11 +310,11 @@ export default function HomePage(props: {
                 {latestCards.map((item, idx) => (
                   <div
                     key={`${item.aid}-${idx}`}
-                    className="flex h-full flex-col overflow-hidden rounded-md border border-zinc-200 bg-white"
+                    className="flex h-full flex-col overflow-hidden rounded-md border border-line bg-panel"
                   >
                     <button
                       type="button"
-                      className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100"
+                      className="relative aspect-[3/4] w-full overflow-hidden bg-canvas"
                       onClick={() => item.aid && props.onOpenComic(item.aid)}
                       disabled={!item.aid}
                     >
@@ -323,19 +323,19 @@ export default function HomePage(props: {
                     <div className="flex flex-1 flex-col gap-1 p-2">
                       <button
                         type="button"
-                        className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="line-clamp-2 text-left text-sm font-medium text-ink hover:underline"
                         onClick={() => item.aid && props.onOpenComic(item.aid)}
                         disabled={!item.aid}
                       >
                         {item.title}
                       </button>
-                      <div className="truncate text-xs text-zinc-600">
+                      <div className="truncate text-xs text-ink-muted">
                         {item.author ? `作者：${item.author}` : "作者：—"}
                       </div>
                       {item.category ? (
-                        <div className="truncate text-xs text-zinc-500">分类：{item.category}</div>
+                        <div className="truncate text-xs text-ink-subtle">分类：{item.category}</div>
                       ) : null}
-                      <div className="truncate text-xs text-zinc-500">AID：{item.aid || "—"}</div>
+                      <div className="truncate text-xs text-ink-subtle">AID：{item.aid || "—"}</div>
                     </div>
                   </div>
                 ))}
@@ -345,21 +345,21 @@ export default function HomePage(props: {
                 {latestCards.map((item, idx) => (
                   <div
                     key={`${item.aid}-${idx}`}
-                    className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2"
+                    className="flex items-center gap-3 rounded-md border border-line bg-panel px-3 py-2"
                   >
-                    <div className="h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
+                    <div className="h-16 w-12 flex-none overflow-hidden rounded bg-canvas">
                       <CoverImage src={item.cover} alt={item.title} className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
-                        className="line-clamp-2 w-full text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="line-clamp-2 w-full text-left text-sm font-medium text-ink hover:underline"
                         onClick={() => item.aid && props.onOpenComic(item.aid)}
                         disabled={!item.aid}
                       >
                         {item.title}
                       </button>
-                      <div className="truncate text-xs text-zinc-600">
+                      <div className="truncate text-xs text-ink-muted">
                         {item.author ? `作者：${item.author} · ` : ""}
                         {item.category ? `分类：${item.category} · ` : ""}
                         AID：{item.aid || "—"}
@@ -367,7 +367,7 @@ export default function HomePage(props: {
                     </div>
                     <button
                       type="button"
-                      className="h-8 flex-none rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                      className="h-8 flex-none rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle disabled:opacity-60"
                       onClick={() => item.aid && props.onOpenComic(item.aid)}
                       disabled={!item.aid}
                     >
@@ -381,16 +381,16 @@ export default function HomePage(props: {
         )}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">推荐/推广</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">推荐/推广</div>
         {promoteError ? (
-          <div className="rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+          <div className="rounded-md border border-line bg-panel p-2 text-sm text-danger">
             推荐/推广加载失败：{promoteError}
           </div>
         ) : promote === null ? (
           <Loading />
         ) : (
-          <div className="text-sm text-zinc-700">共 {promote.length} 个 block（展示原始数据，后续再渲染内容）</div>
+          <div className="text-sm text-ink-secondary">共 {promote.length} 个 block（展示原始数据，后续再渲染内容）</div>
         )}
       </div>
     </div>

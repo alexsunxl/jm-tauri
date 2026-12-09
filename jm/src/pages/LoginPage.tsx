@@ -50,7 +50,7 @@ function saveRegisterBase(base: string) {
 function Field(props: { label: string; children: ReactNode }): ReactNode {
   return (
     <label className="flex flex-col gap-2">
-      <div className="text-sm text-zinc-700">{props.label}</div>
+      <div className="text-sm text-ink-secondary">{props.label}</div>
       {props.children}
     </label>
   );
@@ -61,8 +61,8 @@ function TextInput(props: ComponentPropsWithoutRef<"input">) {
     <input
       {...props}
       className={[
-        "h-10 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900",
-        "placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-200",
+        "h-10 rounded-md border border-line bg-panel px-3 text-sm text-ink",
+        "placeholder:text-ink-faint focus:border-line-focus focus:outline-none focus:ring-2 focus:ring-line",
         props.className ?? "",
       ].join(" ")}
     />
@@ -74,8 +74,8 @@ function PrimaryButton(props: ComponentPropsWithoutRef<"button">) {
     <button
       {...props}
       className={[
-        "h-[30px] w-[150px] rounded-md border border-zinc-200 bg-zinc-900 text-sm font-medium text-white",
-        "hover:bg-zinc-800 active:bg-zinc-950 disabled:cursor-not-allowed disabled:opacity-60",
+        "h-[30px] w-[150px] rounded-md border border-line bg-control text-sm font-medium text-on-control",
+        "hover:bg-control-hover active:bg-control-active disabled:cursor-not-allowed disabled:opacity-60",
         props.className ?? "",
       ].join(" ")}
     />
@@ -83,7 +83,7 @@ function PrimaryButton(props: ComponentPropsWithoutRef<"button">) {
 }
 
 function Divider() {
-  return <div className="h-px w-full bg-zinc-200" />;
+  return <div className="h-px w-full bg-pressed" />;
 }
 
 function LoginTab(props: { onLoggedIn: (session: Session) => void }) {
@@ -223,18 +223,18 @@ function LoginTab(props: { onLoggedIn: (session: Session) => void }) {
     <div className="flex min-h-[230px] flex-col gap-3">
       <div className="flex-1" />
 
-      <p className="text-sm text-zinc-700">
+      <p className="text-sm text-ink-secondary">
         如果不能连接和看图，请尝试选择其他分流。
       </p>
 
       {loginStatus ? (
-        <div className="rounded-md border border-zinc-200 bg-zinc-50 p-2 text-sm text-red-400">
+        <div className="rounded-md border border-line bg-subtle p-2 text-sm text-red-400">
           {loginStatus}
         </div>
       ) : null}
 
       {loginResult ? (
-        <div className="rounded-md border border-zinc-200 bg-white p-2 text-sm text-zinc-800">
+        <div className="rounded-md border border-line bg-panel p-2 text-sm text-ink-strong">
           <div>UID：{String(loginResult.user.uid)}</div>
           <div>Cookies：{Object.keys(loginResult.cookies).length}</div>
         </div>
@@ -261,7 +261,7 @@ function LoginTab(props: { onLoggedIn: (session: Session) => void }) {
           />
           <button
             type="button"
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-2 text-zinc-500 hover:text-zinc-800"
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-2 text-ink-subtle hover:text-ink-strong"
             onClick={() => setShowPassword((v) => !v)}
             aria-label={showPassword ? "隐藏密码" : "显示密码"}
           >
@@ -270,7 +270,7 @@ function LoginTab(props: { onLoggedIn: (session: Session) => void }) {
         </div>
       </Field>
 
-      <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1 text-sm text-zinc-800">
+      <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1 text-sm text-ink-strong">
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -335,7 +335,7 @@ function LoginTab(props: { onLoggedIn: (session: Session) => void }) {
       <div className="flex items-center justify-center">
         <button
           type="button"
-          className="text-xs text-blue-600 underline underline-offset-2 hover:text-blue-500"
+          className="text-xs text-link underline underline-offset-2 hover:text-link-hover"
           onClick={onSkipLogin}
           disabled={isSubmitting}
         >
@@ -414,11 +414,11 @@ function RegisterTab() {
 
   return (
     <div className="flex min-h-[230px] flex-col gap-3">
-      <p className="text-sm text-zinc-700">如果无法使用，请自行网页注册</p>
+      <p className="text-sm text-ink-secondary">如果无法使用，请自行网页注册</p>
 
       <div className="text-sm">
         <a
-          className="text-zinc-900 underline underline-offset-4 hover:text-zinc-700"
+          className="text-ink underline underline-offset-4 hover:text-ink-secondary"
           href="https://jmcomic.me"
           target="_blank"
           rel="noreferrer"
@@ -446,7 +446,7 @@ function RegisterTab() {
 
       <Field label="注册线路">
         <select
-          className="h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900"
+          className="h-10 w-full rounded-md border border-line bg-panel px-3 text-sm text-ink"
           value={webBase}
           onChange={(e) => {
             const next = e.currentTarget.value;
@@ -474,7 +474,7 @@ function RegisterTab() {
           />
           <button
             type="button"
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-2 text-zinc-500 hover:text-zinc-800"
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-2 text-ink-subtle hover:text-ink-strong"
             onClick={() => setShowPassword((v) => !v)}
             aria-label={showPassword ? "隐藏密码" : "显示密码"}
           >
@@ -489,7 +489,7 @@ function RegisterTab() {
 
       <button
         type="button"
-        className="flex items-center justify-center rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500 hover:bg-zinc-50"
+        className="flex items-center justify-center rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle hover:bg-subtle"
         onClick={loadCaptcha}
         disabled={captchaLoading}
       >
@@ -500,7 +500,7 @@ function RegisterTab() {
         )}
       </button>
 
-      <div className="flex items-center gap-6 pt-1 text-sm text-zinc-800">
+      <div className="flex items-center gap-6 pt-1 text-sm text-ink-strong">
         <label className="flex items-center gap-2">
           <input
             type="radio"
@@ -523,8 +523,8 @@ function RegisterTab() {
 
       {registerMsg ? (
         <div
-          className={`rounded-md border bg-white p-2 text-sm ${
-            registerMsg.ok ? "border-emerald-200 text-emerald-700" : "border-red-200 text-red-600"
+          className={`rounded-md border bg-panel p-2 text-sm ${
+            registerMsg.ok ? "border-success-line text-success" : "border-danger-line text-danger"
           }`}
         >
           {registerMsg.text}
@@ -610,13 +610,13 @@ function VerifyTab() {
   return (
     <div className="max-h-[230px] overflow-y-auto pr-1">
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-zinc-700">如果你的邮件一直无法接受到验证连接</p>
-        <p className="text-sm text-zinc-700">
+        <p className="text-sm text-ink-secondary">如果你的邮件一直无法接受到验证连接</p>
+        <p className="text-sm text-ink-secondary">
           请前往官方Discord频道-未收到验证信协助区
         </p>
 
         <a
-          className="inline-flex h-10 items-center justify-start rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+          className="inline-flex h-10 items-center justify-start rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
           href="https://discord.com"
           target="_blank"
           rel="noreferrer"
@@ -626,7 +626,7 @@ function VerifyTab() {
 
         <Divider />
 
-        <div className="text-sm font-medium text-zinc-900">重新发送邮箱验证</div>
+        <div className="text-sm font-medium text-ink">重新发送邮箱验证</div>
         <Field label="邮箱：">
           <TextInput
             value={resendEmail}
@@ -637,7 +637,7 @@ function VerifyTab() {
         </Field>
         <button
           type="button"
-          className="h-10 rounded-md border border-zinc-200 bg-white text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+          className="h-10 rounded-md border border-line bg-panel text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
           onClick={() => void callAction("resend")}
           disabled={busy !== null}
         >
@@ -646,7 +646,7 @@ function VerifyTab() {
 
         <Divider />
 
-        <div className="text-sm font-medium text-zinc-900">重置密码</div>
+        <div className="text-sm font-medium text-ink">重置密码</div>
         <Field label="邮箱：">
           <TextInput
             value={resetEmail}
@@ -656,7 +656,7 @@ function VerifyTab() {
         </Field>
         <button
           type="button"
-          className="h-10 rounded-md border border-zinc-200 bg-white text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+          className="h-10 rounded-md border border-line bg-panel text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
           onClick={() => void callAction("reset")}
           disabled={busy !== null}
         >
@@ -665,7 +665,7 @@ function VerifyTab() {
 
         <Divider />
 
-        <div className="text-sm font-medium text-zinc-900">
+        <div className="text-sm font-medium text-ink">
           账号验证（如果你无法打开邮箱里的验证地址，可以复制到此处验证）
         </div>
         <Field label="地址：">
@@ -673,7 +673,7 @@ function VerifyTab() {
         </Field>
         <button
           type="button"
-          className="h-10 rounded-md border border-zinc-200 bg-white text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+          className="h-10 rounded-md border border-line bg-panel text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
           onClick={() => void callAction("verify")}
           disabled={busy !== null}
         >
@@ -682,8 +682,8 @@ function VerifyTab() {
 
         {msg ? (
           <div
-            className={`rounded-md border bg-white p-2 text-sm ${
-              msg.ok ? "border-emerald-200 text-emerald-700" : "border-red-200 text-red-600"
+            className={`rounded-md border bg-panel p-2 text-sm ${
+              msg.ok ? "border-success-line text-success" : "border-danger-line text-danger"
             }`}
           >
             {msg.text}
@@ -764,7 +764,7 @@ function ProxyTab() {
   return (
     <div className="max-h-[230px] overflow-y-auto pr-1">
       <div className="flex flex-col gap-3">
-        <label className="flex items-center gap-2 text-sm text-zinc-800">
+        <label className="flex items-center gap-2 text-sm text-ink-strong">
           <input
             type="radio"
             name="proxyMode"
@@ -774,8 +774,8 @@ function ProxyTab() {
           无代理
         </label>
 
-        <div className="flex flex-col gap-2 rounded-md border border-zinc-200 p-3">
-          <label className="flex items-center gap-2 text-sm text-zinc-800">
+        <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+          <label className="flex items-center gap-2 text-sm text-ink-strong">
             <input
               type="radio"
               name="proxyMode"
@@ -793,8 +793,8 @@ function ProxyTab() {
           </Field>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-md border border-zinc-200 p-3">
-          <label className="flex items-center gap-2 text-sm text-zinc-800">
+        <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+          <label className="flex items-center gap-2 text-sm text-ink-strong">
             <input
               type="radio"
               name="proxyMode"
@@ -813,7 +813,7 @@ function ProxyTab() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
               disabled={proxyLoading}
               onClick={() => {
                 void (async () => {
@@ -839,7 +839,7 @@ function ProxyTab() {
             </button>
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
               disabled={proxyLoading}
               onClick={() => {
                 void (async () => {
@@ -870,7 +870,7 @@ function ProxyTab() {
             </button>
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
               disabled={proxyLoading}
               onClick={() => setSocksProxy("")}
             >
@@ -879,8 +879,8 @@ function ProxyTab() {
           </div>
           {proxyMsg ? (
             <div
-              className={`rounded-md border bg-white p-2 text-sm ${
-                proxyMsg.ok ? "border-emerald-200 text-emerald-700" : "border-red-200 text-red-600"
+              className={`rounded-md border bg-panel p-2 text-sm ${
+                proxyMsg.ok ? "border-success-line text-success" : "border-danger-line text-danger"
               }`}
             >
               {proxyMsg.text}
@@ -888,7 +888,7 @@ function ProxyTab() {
           ) : null}
         </div>
 
-        <label className="flex items-center gap-2 text-sm text-zinc-800">
+        <label className="flex items-center gap-2 text-sm text-ink-strong">
           <input
             type="radio"
             name="proxyMode"
@@ -896,12 +896,12 @@ function ProxyTab() {
             onChange={() => setProxyMode("system")}
           />
           使用系统代理
-          <span className="ml-2 text-sm text-red-600">未检测到系统代理</span>
+          <span className="ml-2 text-sm text-danger">未检测到系统代理</span>
         </label>
 
         <Divider />
 
-        <label className="flex items-center gap-2 text-sm text-zinc-800">
+        <label className="flex items-center gap-2 text-sm text-ink-strong">
           <input
             type="checkbox"
             checked={httpsEnabled}
@@ -910,7 +910,7 @@ function ProxyTab() {
           启用Https（如果出现连接被重置，建议关闭试试）
         </label>
 
-        <label className="flex items-center gap-2 text-sm text-zinc-800">
+        <label className="flex items-center gap-2 text-sm text-ink-strong">
           <input
             type="checkbox"
             checked={useRegisterProxy}
@@ -920,10 +920,10 @@ function ProxyTab() {
         </label>
 
         <div className="flex items-center gap-3">
-          <div className="min-w-[90px] text-sm text-zinc-800">UA设置:</div>
+          <div className="min-w-[90px] text-sm text-ink-strong">UA设置:</div>
           <button
             type="button"
-            className="h-10 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+            className="h-10 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
             onClick={randomizeUa}
           >
             随机生成
@@ -934,10 +934,10 @@ function ProxyTab() {
         <Divider />
 
         <div className="flex flex-col gap-2 text-sm">
-          <div className="font-medium text-zinc-700">API Domain List</div>
+          <div className="font-medium text-ink-secondary">API Domain List</div>
           <div className="grid grid-cols-[1fr_80px] items-center gap-x-4 gap-y-2 text-xs">
-            <div className="text-zinc-600">域名</div>
-            <div className="text-center text-zinc-600">延迟</div>
+            <div className="text-ink-muted">域名</div>
+            <div className="text-center text-ink-muted">延迟</div>
 
             {apiBaseList.length ? (
               apiBaseList.map((base) => {
@@ -946,27 +946,27 @@ function ProxyTab() {
                   <div key={base} className="contents">
                     <div
                       className={`truncate ${
-                        active ? "text-emerald-600" : "text-zinc-700"
+                        active ? "text-success" : "text-ink-secondary"
                       }`}
                     >
                       {base}
                       {active ? <span className="ml-1">当前</span> : null}
                     </div>
-                    <div className="text-center text-zinc-500">
+                    <div className="text-center text-ink-subtle">
                       {apiLatency[base] ?? "—"}
                     </div>
                   </div>
                 );
               })
             ) : (
-              <div className="col-span-2 text-center text-xs text-zinc-500">
+              <div className="col-span-2 text-center text-xs text-ink-subtle">
                 暂无可用分流
               </div>
             )}
           </div>
           <button
             type="button"
-            className="h-8 self-start rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+            className="h-8 self-start rounded-md border border-line bg-panel px-2 text-xs text-ink-secondary hover:bg-subtle disabled:opacity-60"
             disabled={apiLatencyLoading || apiBaseList.length === 0}
             onClick={() => {
               void (async () => {
@@ -1004,8 +1004,8 @@ function ProxyTab() {
         <Divider />
 
         <div className="flex flex-col gap-2 text-sm">
-          <div className="font-medium text-zinc-700">图片分流</div>
-          <div className="text-xs text-zinc-500">暂未接入分流列表</div>
+          <div className="font-medium text-ink-secondary">图片分流</div>
+          <div className="text-xs text-ink-subtle">暂未接入分流列表</div>
         </div>
       </div>
     </div>
@@ -1031,10 +1031,10 @@ export default function LoginPage(props: { onLoggedIn: (session: Session) => voi
   }, [active, props.onLoggedIn]);
 
   return (
-    <div className="safe-area-top flex min-h-screen items-center justify-center bg-zinc-100 p-4 text-zinc-900 sm:p-6">
-      <div className="flex min-h-[360px] w-full min-w-0 max-w-[500px] flex-col rounded-lg border border-zinc-200 bg-white shadow-sm">
+    <div className="safe-area-top flex min-h-screen items-center justify-center bg-canvas p-4 text-ink sm:p-6">
+      <div className="flex min-h-[360px] w-full min-w-0 max-w-[500px] flex-col rounded-lg border border-line bg-panel shadow-sm">
         <div className="px-[6px] pt-[6px]">
-          <div className="flex border-b border-zinc-200">
+          <div className="flex border-b border-line">
             {tabs.map((tab) => {
               const isActive = tab.key === active;
               return (
@@ -1045,8 +1045,8 @@ export default function LoginPage(props: { onLoggedIn: (session: Session) => voi
                   className={[
                     "relative -mb-px px-4 py-2 text-sm",
                     isActive
-                      ? "border-b-2 border-zinc-900 font-medium text-zinc-900"
-                      : "text-zinc-600 hover:text-zinc-900",
+                      ? "border-b-2 border-control font-medium text-ink"
+                      : "text-ink-muted hover:text-ink",
                   ].join(" ")}
                 >
                   {tab.title}

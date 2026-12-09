@@ -267,17 +267,17 @@ export default function CategoryRankPage(props: {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
         分类与排行 · {header}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">分类</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">分类</div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             className={`h-9 rounded-md border px-3 text-sm ${
-              tabIndex === 0 ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white"
+              tabIndex === 0 ? "border-control bg-control text-on-control" : "border-line bg-panel"
             }`}
             onClick={() => {
               setTabIndex(0);
@@ -294,7 +294,7 @@ export default function CategoryRankPage(props: {
                 key={`${c?.slug ?? c?.id ?? name}-${i}`}
                 type="button"
                 className={`h-9 rounded-md border px-3 text-sm ${
-                  active ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white"
+                  active ? "border-control bg-control text-on-control" : "border-line bg-panel"
                 }`}
                 onClick={() => {
                   setTabIndex(i + 1);
@@ -307,7 +307,7 @@ export default function CategoryRankPage(props: {
           })}
         </div>
         {categoryErrorText ? (
-          <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+          <div className="mt-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
             {categoryErrorText}
           </div>
         ) : null}
@@ -320,14 +320,14 @@ export default function CategoryRankPage(props: {
         {tabIndex === 0 ? (
           <div className="mt-4 space-y-4">
             {blocks.map((block) => (
-              <div key={block.title} className="rounded-md border border-zinc-200 p-3">
-                <div className="mb-2 text-sm font-medium text-zinc-900">{block.title}</div>
+              <div key={block.title} className="rounded-md border border-line p-3">
+                <div className="mb-2 text-sm font-medium text-ink">{block.title}</div>
                 <div className="flex flex-wrap gap-2">
                   {block.content.map((text) => (
                     <button
                       key={text}
                       type="button"
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-800 hover:bg-zinc-50"
+                      className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink-strong hover:bg-subtle"
                       onClick={() => props.onOpenSearch(text)}
                     >
                       {text}
@@ -337,7 +337,7 @@ export default function CategoryRankPage(props: {
               </div>
             ))}
             {blocks.length === 0 ? (
-              <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+              <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle">
                 暂无分类标签
               </div>
             ) : null}
@@ -346,7 +346,7 @@ export default function CategoryRankPage(props: {
           <div className="mt-4">
             <div className="flex flex-wrap items-center gap-2">
               <select
-                className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+                className="h-9 rounded-md border border-line bg-panel px-2 text-sm"
                 value={sortKey}
                 onChange={(e) => {
                   setSortKey(e.currentTarget.value);
@@ -363,7 +363,7 @@ export default function CategoryRankPage(props: {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+                  className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={searchLoading || page <= 1}
                 >
@@ -371,7 +371,7 @@ export default function CategoryRankPage(props: {
                 </button>
                 <button
                   type="button"
-                  className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+                  className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
                   onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
                   disabled={searchLoading || page >= maxPage}
                 >
@@ -384,13 +384,13 @@ export default function CategoryRankPage(props: {
                   type="number"
                   min={1}
                   max={maxPage}
-                  className="h-9 w-20 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+                  className="h-9 w-20 rounded-md border border-line bg-panel px-2 text-sm"
                   value={jumpValue}
                   onChange={(e) => setJumpValue(e.currentTarget.value)}
                 />
                 <button
                   type="button"
-                  className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+                  className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
                   onClick={() => {
                     const next = Number(jumpValue);
                     if (!Number.isFinite(next)) return;
@@ -403,12 +403,12 @@ export default function CategoryRankPage(props: {
                 </button>
               </div>
 
-              <div className="text-xs text-zinc-500">页 {page}/{maxPage}</div>
+              <div className="text-xs text-ink-subtle">页 {page}/{maxPage}</div>
               <ListViewToggle value={viewMode} onChange={setViewMode} />
             </div>
 
             {searchErrorText ? (
-              <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+              <div className="mt-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
                 {searchErrorText}
               </div>
             ) : null}
@@ -416,13 +416,13 @@ export default function CategoryRankPage(props: {
             {searchLoading ? (
               <Loading />
             ) : (
-              <div className="mt-3 text-sm text-zinc-600">当前页 {list.length} 条</div>
+              <div className="mt-3 text-sm text-ink-muted">当前页 {list.length} 条</div>
             )}
 
             {viewMode === "card" ? (
               <div className="mt-3">
                 {list.length === 0 && !searchLoading ? (
-                  <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+                  <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle">
                     暂无数据
                   </div>
                 ) : null}
@@ -448,11 +448,11 @@ export default function CategoryRankPage(props: {
                   return (
                     <div
                       key={`${aid}-${idx}`}
-                      className="flex flex-col overflow-hidden rounded-md border border-zinc-200 bg-white"
+                      className="flex flex-col overflow-hidden rounded-md border border-line bg-panel"
                     >
                       <button
                         type="button"
-                        className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100"
+                        className="relative aspect-[3/4] w-full overflow-hidden bg-canvas"
                         onClick={() => aid && props.onOpenComic(aid)}
                         disabled={!aid}
                       >
@@ -465,16 +465,16 @@ export default function CategoryRankPage(props: {
                       <div className="flex flex-1 flex-col gap-1 p-2">
                         <button
                           type="button"
-                          className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                          className="line-clamp-2 text-left text-sm font-medium text-ink hover:underline"
                           onClick={() => aid && props.onOpenComic(aid)}
                           disabled={!aid}
                         >
                           {title}
                         </button>
-                        <div className="truncate text-xs text-zinc-600">
+                        <div className="truncate text-xs text-ink-muted">
                           {author ? `作者：${author}` : "作者：—"}
                         </div>
-                        <div className="truncate text-xs text-zinc-500">AID：{aid || "—"}</div>
+                        <div className="truncate text-xs text-ink-subtle">AID：{aid || "—"}</div>
                       </div>
                     </div>
                   );
@@ -484,7 +484,7 @@ export default function CategoryRankPage(props: {
             ) : (
               <div className="mt-3 flex flex-col gap-2">
                 {list.length === 0 && !searchLoading ? (
-                  <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+                  <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle">
                     暂无数据
                   </div>
                 ) : null}
@@ -509,9 +509,9 @@ export default function CategoryRankPage(props: {
                   return (
                     <div
                       key={`${aid}-${idx}`}
-                      className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2"
+                      className="flex items-center gap-3 rounded-md border border-line bg-panel px-3 py-2"
                     >
-                      <div className="h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
+                      <div className="h-16 w-12 flex-none overflow-hidden rounded bg-canvas">
                         <CoverImage
                           src={cover}
                           alt={title}
@@ -521,13 +521,13 @@ export default function CategoryRankPage(props: {
                       <div className="min-w-0 flex-1">
                         <button
                           type="button"
-                          className="line-clamp-2 w-full text-left text-sm font-medium text-zinc-900 hover:underline"
+                          className="line-clamp-2 w-full text-left text-sm font-medium text-ink hover:underline"
                           onClick={() => aid && props.onOpenComic(aid)}
                           disabled={!aid}
                         >
                           {title}
                         </button>
-                        <div className="truncate text-xs text-zinc-600">
+                        <div className="truncate text-xs text-ink-muted">
                           {author ? `作者：${author} · ` : ""}
                           AID：{aid || "—"}
                         </div>

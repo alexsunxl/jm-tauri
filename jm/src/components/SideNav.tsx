@@ -14,8 +14,8 @@ import {
 
 function Section(props: { title: string; children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 text-sm font-medium text-zinc-900">{props.title}</div>
+    <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+      <div className="mb-3 text-sm font-medium text-ink">{props.title}</div>
       {props.children}
     </div>
   );
@@ -26,7 +26,7 @@ export default function SideNav(props: {
   user?: { username: string; uid: unknown; level?: number; levelName?: string };
 }) {
   const variant = props.variant ?? "sidebar";
-  const iconClass = "h-4 w-4 text-zinc-600";
+  const iconClass = "h-4 w-4 text-ink-muted";
   const bottomIconClass = "h-5 w-5";
   const [readMenuOpen, setReadMenuOpen] = useState(false);
   const readMenuRef = useRef<HTMLDivElement | null>(null);
@@ -52,17 +52,17 @@ export default function SideNav(props: {
       { key: "settings" as const, label: "设置", Icon: Settings, to: "/home/settings" },
     ];
     return (
-      <div className="mobile-bottom-nav fixed left-0 right-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur">
+      <div className="mobile-bottom-nav fixed left-0 right-0 z-30 border-t border-line bg-panel/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-[900px] items-stretch">
           {bottomItems.map(({ key, label, Icon, to }) =>
             key === "read" ? (
               <div className="relative flex flex-1 items-center justify-center" ref={readMenuRef} key={key}>
                 {readMenuOpen ? (
                   <div className="absolute bottom-16 left-1/2 w-40 -translate-x-1/2">
-                    <div className="relative rounded-lg border border-zinc-200 bg-white p-2 shadow-lg">
+                    <div className="relative rounded-lg border border-line bg-panel p-2 shadow-lg">
                       <NavLink
                         to="/home/favorites"
-                        className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                        className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-ink-secondary hover:bg-subtle"
                         onClick={() => setReadMenuOpen(false)}
                       >
                         <Heart className="h-4 w-4" />
@@ -70,7 +70,7 @@ export default function SideNav(props: {
                       </NavLink>
                       <NavLink
                         to="/home/local_favorites"
-                        className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                        className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-ink-secondary hover:bg-subtle"
                         onClick={() => setReadMenuOpen(false)}
                       >
                         <FolderHeart className="h-4 w-4" />
@@ -78,7 +78,7 @@ export default function SideNav(props: {
                       </NavLink>
                       <NavLink
                         to="/home/history"
-                        className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                        className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-ink-secondary hover:bg-subtle"
                         onClick={() => setReadMenuOpen(false)}
                       >
                         <Clock className="h-4 w-4" />
@@ -92,7 +92,7 @@ export default function SideNav(props: {
                 ) : null}
                 <button
                   type="button"
-                  className="flex flex-1 flex-col items-center justify-center gap-1 px-2 py-2 text-[11px] text-zinc-600"
+                  className="flex flex-1 flex-col items-center justify-center gap-1 px-2 py-2 text-[11px] text-ink-muted"
                   onClick={() => setReadMenuOpen((v) => !v)}
                 >
                   <BookOpen className={bottomIconClass} />
@@ -106,7 +106,7 @@ export default function SideNav(props: {
               className={({ isActive }) =>
                 [
                   "flex flex-1 flex-col items-center justify-center gap-1 px-2 py-2 text-[11px]",
-                  isActive ? "text-zinc-900" : "text-zinc-600",
+                  isActive ? "text-ink" : "text-ink-muted",
                 ].join(" ")
               }
             >
@@ -122,8 +122,8 @@ export default function SideNav(props: {
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     [
-      "flex h-10 items-center rounded-md border border-zinc-200 px-3 text-left",
-      isActive ? "bg-zinc-50" : "bg-white hover:bg-zinc-50",
+      "flex h-10 items-center rounded-md border border-line px-3 text-left",
+      isActive ? "bg-subtle" : "bg-panel hover:bg-subtle",
     ].join(" ");
 
   return (
@@ -177,7 +177,7 @@ export default function SideNav(props: {
 
       {props.user ? (
         <Section title="登录信息">
-          <div className="space-y-1 text-sm text-zinc-700">
+          <div className="space-y-1 text-sm text-ink-secondary">
             <div>{props.user.username}</div>
             <div>UID：{String(props.user.uid)}</div>
             {props.user.level != null ? <div>等级：LV{props.user.level}</div> : null}

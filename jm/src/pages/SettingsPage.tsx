@@ -24,6 +24,13 @@ import {
 } from "../settings/userSettings";
 import { useToast } from "../components/Toast";
 import { Check, HelpCircle, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { getAppearance, setAppearance } from "../settings/appearance";
+
+const APPEARANCES = [
+  { value: "system", label: "跟随系统" },
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
+] as const;
 
 type UpdateAssetInfo = {
   name: string;
@@ -81,6 +88,7 @@ function buildChannelFromVersion(version: string) {
 
 export default function SettingsPage(props: { session: Session; onLogout: () => void }) {
   const { showToast } = useToast();
+  const [appearance, setAppearanceState] = useState(getAppearance);
   const [wheelMultiplier, setWheelMultiplier] = useState(() => getReadWheelMultiplier());
   const [imageScale, setImageScale] = useState(() => getReadImageScale());
   const [readConcurrency, setReadConcurrency] = useState(() => getReadMaxConcurrency());
@@ -485,13 +493,37 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
         设置
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">账号</div>
-        <div className="mb-3 space-y-1 text-sm text-zinc-700">
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <fieldset>
+          <legend className="mb-3 text-sm font-medium text-ink">外观</legend>
+          <div className="flex flex-wrap gap-2">
+            {APPEARANCES.map(({ value, label }) => (
+              <label key={value} className="flex cursor-pointer items-center gap-2 rounded-md border border-line px-3 py-2 text-sm text-ink">
+                <input
+                  type="radio"
+                  name="appearance"
+                  value={value}
+                  checked={appearance === value}
+                  onChange={() => {
+                    setAppearanceState(value);
+                    setAppearance(value);
+                  }}
+                  className="accent-control"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">账号</div>
+        <div className="mb-3 space-y-1 text-sm text-ink-secondary">
           <div>用户名：{props.session.user.username}</div>
           <div>UID：{String(props.session.user.uid)}</div>
           <div>
@@ -502,19 +534,19 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
         <button
           type="button"
-          className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+          className="h-9 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
           onClick={props.onLogout}
         >
           退出登录
         </button>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">缓存状态</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">缓存状态</div>
         <div className="mb-2 flex items-center gap-2">
           <button
             type="button"
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm hover:bg-zinc-50 disabled:opacity-60"
+            className="h-8 rounded-md border border-line bg-panel px-2 text-sm hover:bg-subtle disabled:opacity-60"
             onClick={() => void refreshCacheStats()}
             disabled={cacheRefreshing || cacheCleaning}
           >
@@ -522,7 +554,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           </button>
           <button
             type="button"
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm hover:bg-zinc-50 disabled:opacity-60"
+            className="h-8 rounded-md border border-line bg-panel px-2 text-sm hover:bg-subtle disabled:opacity-60"
             onClick={() => setCacheDetailOpen((v) => !v)}
             disabled={cacheRefreshing || cacheCleaning}
           >
@@ -531,7 +563,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           <div className="relative flex items-center gap-1" ref={cacheTipRef}>
             <button
               type="button"
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-red-600 hover:bg-zinc-50 disabled:opacity-60"
+              className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-danger hover:bg-subtle disabled:opacity-60"
               onClick={() => void cleanupCache()}
               disabled={cacheRefreshing || cacheCleaning}
             >
@@ -539,55 +571,55 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             </button>
             <button
               type="button"
-              className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-50"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:bg-subtle"
               onClick={() => setCacheTipOpen((v) => !v)}
               aria-label="查看缓存清理策略"
             >
               <HelpCircle className="h-4 w-4" />
             </button>
             {cacheTipOpen ? (
-              <div className="absolute left-1/2 top-9 z-10 w-[min(320px,90vw)] -translate-x-1/2 rounded-md border border-zinc-200 bg-white p-2 text-xs text-zinc-700 shadow-md break-words md:left-auto md:right-0 md:translate-x-0 md:w-64">
+              <div className="absolute left-1/2 top-9 z-10 w-[min(320px,90vw)] -translate-x-1/2 rounded-md border border-line bg-panel p-2 text-xs text-ink-secondary shadow-md break-words md:left-auto md:right-0 md:translate-x-0 md:w-64">
                 超过 2GB 时，从最久未访问的漫画开始清理；每次清理仅删除阅读缓存目录下的内容。
               </div>
             ) : null}
           </div>
-          {cacheRefreshing ? <div className="text-xs text-zinc-500">正在计算...</div> : null}
-          {cacheCleaning ? <div className="text-xs text-zinc-500">正在清理...</div> : null}
+          {cacheRefreshing ? <div className="text-xs text-ink-subtle">正在计算...</div> : null}
+          {cacheCleaning ? <div className="text-xs text-ink-subtle">正在清理...</div> : null}
         </div>
         {cacheError ? (
-          <div className="text-sm text-red-600">读取失败：{cacheError}</div>
+          <div className="text-sm text-danger">读取失败：{cacheError}</div>
         ) : cacheStats ? (
-          <div className="space-y-1 text-sm text-zinc-700">
+          <div className="space-y-1 text-sm text-ink-secondary">
             <div>阅读缓存：{formatBytes(cacheStats.totalBytes)}</div>
             <div>
               文件数：{cacheStats.totalFiles} · 漫画数：{cacheStats.totalComics}
             </div>
             <div>计算耗时：{cacheStats.elapsedMs ? `${cacheStats.elapsedMs} ms` : "—"}</div>
-            <div className="text-xs text-zinc-500">
+            <div className="text-xs text-ink-subtle">
               更新于：{cacheStats.updatedAt ? new Date(cacheStats.updatedAt).toLocaleString() : "—"}
             </div>
           </div>
         ) : (
-          <div className="text-sm text-zinc-500">加载中…</div>
+          <div className="text-sm text-ink-subtle">加载中…</div>
         )}
         {cacheDetailOpen ? (
-          <div className="mt-3 overflow-hidden rounded-md border border-zinc-200">
+          <div className="mt-3 overflow-hidden rounded-md border border-line">
             {cacheItems.length === 0 ? (
-              <div className="p-3 text-sm text-zinc-500">暂无阅读缓存条目</div>
+              <div className="p-3 text-sm text-ink-subtle">暂无阅读缓存条目</div>
             ) : (
-              <div className="max-h-80 overflow-auto divide-y divide-zinc-100">
+              <div className="max-h-80 overflow-auto divide-y divide-line-soft">
                 {cacheItems.map((item) => (
                   <div key={item.aid} className="flex items-center gap-3 px-3 py-2 text-sm">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-zinc-900">AID：{item.aid}</div>
-                      <div className="truncate text-xs text-zinc-500">
+                      <div className="truncate font-medium text-ink">AID：{item.aid}</div>
+                      <div className="truncate text-xs text-ink-subtle">
                         {formatBytes(item.bytes)} · {item.files} 个文件
                         {item.newestMs ? ` · 最近 ${new Date(item.newestMs).toLocaleString()}` : ""}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-xs text-red-600 hover:bg-zinc-50 disabled:opacity-60"
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-line bg-panel px-2 text-xs text-danger hover:bg-subtle disabled:opacity-60"
                       onClick={() => void removeCacheItem(item.aid)}
                       disabled={Boolean(cacheItemDeleting[item.aid]) || cacheRefreshing || cacheCleaning}
                     >
@@ -606,14 +638,14 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         ) : null}
       </div>
 
-      <div className="hidden md:block rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">阅读滚动</div>
+      <div className="hidden md:block rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">阅读滚动</div>
 
         <div className="space-y-3">
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-200 px-3 py-2">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-line px-3 py-2">
             <span className="min-w-0">
-              <span className="block text-sm font-medium text-zinc-900">连续阅读</span>
-              <span className="block text-xs text-zinc-500">预加载相邻章节，可跨章节来回滚动</span>
+              <span className="block text-sm font-medium text-ink">连续阅读</span>
+              <span className="block text-xs text-ink-subtle">预加载相邻章节，可跨章节来回滚动</span>
             </span>
             <input
               type="checkbox"
@@ -623,12 +655,12 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                 setContinuousReadingState(enabled);
                 setContinuousReading(enabled);
               }}
-              className="h-4 w-4 flex-none accent-zinc-900"
+              className="h-4 w-4 flex-none accent-control"
             />
           </label>
 
-          <div className="text-sm text-zinc-700">
-            鼠标滚轮滚动倍率：<span className="font-medium text-zinc-900">{wheelMultiplier.toFixed(1)}x</span>
+          <div className="text-sm text-ink-secondary">
+            鼠标滚轮滚动倍率：<span className="font-medium text-ink">{wheelMultiplier.toFixed(1)}x</span>
           </div>
           <input
             type="range"
@@ -643,16 +675,16 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             }}
             className="w-full"
           />
-          <div className="flex items-center justify-between text-xs text-zinc-500">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
             <div>{MIN_WHEEL_MULTIPLIER.toFixed(1)}x</div>
             <div>{MAX_WHEEL_MULTIPLIER.toFixed(1)}x</div>
           </div>
-          <div className="text-xs text-zinc-500">
+          <div className="text-xs text-ink-subtle">
             仅对“鼠标滚轮”增幅，触控板/平滑滚动不受影响。
           </div>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
             onClick={() => {
               setWheelMultiplier(DEFAULT_WHEEL_MULTIPLIER);
               setReadWheelMultiplier(DEFAULT_WHEEL_MULTIPLIER);
@@ -661,8 +693,8 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             恢复默认（{DEFAULT_WHEEL_MULTIPLIER.toFixed(1)}x）
           </button>
 
-          <div className="pt-3 text-sm text-zinc-700">
-            阅读图片大小：<span className="font-medium text-zinc-900">{Math.round(imageScale * 100)}%</span>
+          <div className="pt-3 text-sm text-ink-secondary">
+            阅读图片大小：<span className="font-medium text-ink">{Math.round(imageScale * 100)}%</span>
           </div>
           <input
             type="range"
@@ -677,13 +709,13 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             }}
             className="w-full"
           />
-          <div className="flex items-center justify-between text-xs text-zinc-500">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
             <div>{Math.round(MIN_READ_IMG_SCALE * 100)}%</div>
             <div>{Math.round(MAX_READ_IMG_SCALE * 100)}%</div>
           </div>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
             onClick={() => {
               setImageScale(DEFAULT_READ_IMG_SCALE);
               setReadImageScale(DEFAULT_READ_IMG_SCALE);
@@ -695,11 +727,11 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">阅读性能</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">阅读性能</div>
         <div className="space-y-3">
-          <div className="text-sm text-zinc-700">
-            图片处理并发数：<span className="font-medium text-zinc-900">{readConcurrency}</span>
+          <div className="text-sm text-ink-secondary">
+            图片处理并发数：<span className="font-medium text-ink">{readConcurrency}</span>
           </div>
           <input
             type="range"
@@ -714,16 +746,16 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             }}
             className="w-full"
           />
-          <div className="flex items-center justify-between text-xs text-zinc-500">
+          <div className="flex items-center justify-between text-xs text-ink-subtle">
             <div>{MIN_READ_MAX_CONCURRENCY}</div>
             <div>{MAX_READ_MAX_CONCURRENCY}</div>
           </div>
-          <div className="text-xs text-zinc-500">
+          <div className="text-xs text-ink-subtle">
             调度采用慢启动爬升（先用较低并发快速出首屏的图片，确认稳定后再逐步增加到并发上限）：优先保证可视区内容，再尽量吃满带宽。
           </div>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
             onClick={() => {
               setReadConcurrency(DEFAULT_READ_MAX_CONCURRENCY);
               setReadMaxConcurrency(DEFAULT_READ_MAX_CONCURRENCY);
@@ -734,14 +766,14 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">网络代理</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">网络代理</div>
         <div className="space-y-3">
-          <div className="text-xs text-zinc-500">
+          <div className="text-xs text-ink-subtle">
             SOCKS 代理（示例：<span className="font-mono">socks5://127.0.0.1:1080</span>），留空表示不使用代理。
           </div>
           <input
-            className="h-9 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm"
+            className="h-9 w-full rounded-md border border-line bg-panel px-3 text-sm"
             placeholder="socks5://127.0.0.1:1080"
             value={socksProxy}
             onChange={(e) => setSocksProxy(e.currentTarget.value)}
@@ -749,7 +781,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
               disabled={proxyLoading}
               onClick={() => {
                 void (async () => {
@@ -775,7 +807,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             </button>
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
               disabled={proxyLoading}
               onClick={() => setSocksProxy("")}
             >
@@ -784,8 +816,8 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           </div>
           {proxyMsg ? (
             <div
-              className={`rounded-md border bg-white p-2 text-sm ${
-                proxyMsg.ok ? "border-emerald-200 text-emerald-700" : "border-red-200 text-red-600"
+              className={`rounded-md border bg-panel p-2 text-sm ${
+                proxyMsg.ok ? "border-success-line text-success" : "border-danger-line text-danger"
               }`}
             >
               {proxyMsg.text}
@@ -794,13 +826,13 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="text-sm font-medium text-zinc-900">API 域名</div>
+          <div className="text-sm font-medium text-ink">API 域名</div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+              className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink-secondary hover:bg-subtle disabled:opacity-60"
               disabled={apiDomainRefreshing}
               onClick={() => void refreshApiDomainList()}
             >
@@ -818,7 +850,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
             </button>
             <button
               type="button"
-              className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
+              className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink-secondary hover:bg-subtle disabled:opacity-60"
               disabled={apiLatencyLoading || apiDomainRefreshing || apiBaseList.length === 0}
               onClick={() => void speedTestApiDomainList()}
             >
@@ -835,8 +867,8 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </div>
 
         <div className="grid grid-cols-[1fr_90px] items-center gap-x-4 gap-y-2 text-xs">
-          <div className="text-zinc-600">域名</div>
-          <div className="text-center text-zinc-600">上次测速</div>
+          <div className="text-ink-muted">域名</div>
+          <div className="text-center text-ink-muted">上次测速</div>
           {apiBaseList.length ? (
             apiBaseList.map((base) => {
               const active = apiBase && base === apiBase;
@@ -848,15 +880,15 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                     type="button"
                     disabled={active || apiDomainRefreshing || apiBaseSwitching != null}
                     onClick={() => void selectApiBase(base)}
-                    className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-zinc-50 disabled:opacity-60 ${
-                      active ? "text-emerald-600" : "text-zinc-700"
+                    className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-subtle disabled:opacity-60 ${
+                      active ? "text-success" : "text-ink-secondary"
                     }`}
                     title={base}
                   >
                     {active ? (
                       <Check className="h-3 w-3 shrink-0" />
                     ) : (
-                      <span className="h-3 w-3 shrink-0 rounded-full border border-zinc-300" />
+                      <span className="h-3 w-3 shrink-0 rounded-full border border-line-strong" />
                     )}
                     <span className="min-w-0 flex-1 truncate">{base}</span>
                     {switching ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : null}
@@ -864,7 +896,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                   </button>
                   <div
                     className={`text-center ${
-                      latency ? (latency.ok ? "text-zinc-600" : "text-red-600") : "text-zinc-400"
+                      latency ? (latency.ok ? "text-ink-muted" : "text-danger") : "text-ink-faint"
                     }`}
                     title={latency?.text ?? ""}
                   >
@@ -874,23 +906,23 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
               );
             })
           ) : (
-            <div className="col-span-2 text-center text-xs text-zinc-500">暂无可用域名</div>
+            <div className="col-span-2 text-center text-xs text-ink-subtle">暂无可用域名</div>
           )}
         </div>
 
-        <div className="mt-2 text-xs text-zinc-500">选择后作为优先域名；请求失败时仍会自动切换。</div>
+        <div className="mt-2 text-xs text-ink-subtle">选择后作为优先域名；请求失败时仍会自动切换。</div>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">阅读进度数据库</div>
-        <div className="space-y-2 text-xs text-zinc-600">
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">阅读进度数据库</div>
+        <div className="space-y-2 text-xs text-ink-muted">
           <div>导出/导入的是 read-progress.sled 目录的压缩包。</div>
           <div>导入后建议重启应用生效。</div>
         </div>
         <div className="mt-3 flex items-center gap-2">
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
             onClick={() => {
               void (async () => {
                 try {
@@ -910,7 +942,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
           </button>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
             onClick={() => {
               void (async () => {
                 try {
@@ -937,19 +969,19 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
       </div>
 
       {appVersion ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-          <div className="mb-3 text-sm font-medium text-zinc-900">关于</div>
-          <div className="text-sm text-zinc-700">
+        <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+          <div className="mb-3 text-sm font-medium text-ink">关于</div>
+          <div className="text-sm text-ink-secondary">
             版本：{appVersion}（{isDevBuild ? "dev" : "release"}）
           </div>
           {updateInfo?.currentTag ? (
-            <div className="mt-1 text-xs text-zinc-500">构建：{updateInfo.currentTag}</div>
+            <div className="mt-1 text-xs text-ink-subtle">构建：{updateInfo.currentTag}</div>
           ) : null}
 
           {isDevBuild ? (
-            <div className="mt-2 text-xs text-zinc-500">开发模式不检查更新</div>
+            <div className="mt-2 text-xs text-ink-subtle">开发模式不检查更新</div>
           ) : (
-            <div className="mt-3 rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-600">
+            <div className="mt-3 rounded-md border border-line bg-subtle p-3 text-xs text-ink-muted">
               <div>最新版本：{updateInfo?.latestTag ?? "—"}</div>
               <div>
                 状态：
@@ -967,15 +999,15 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                     : "当前平台暂无自动更新包"
                   : "—"}
               </div>
-              {updateLoading ? <div className="mt-1 text-xs text-zinc-500">正在检查...</div> : null}
+              {updateLoading ? <div className="mt-1 text-xs text-ink-subtle">正在检查...</div> : null}
               {updateDownloading ? (
-                <div className="mt-1 text-xs text-zinc-500">
+                <div className="mt-1 text-xs text-ink-subtle">
                   正在下载...
                   {typeof updateDownloadProgress === "number" ? ` ${updateDownloadProgress}%` : ""}
                 </div>
               ) : null}
               {updateDownloading && typeof updateDownloadProgress === "number" ? (
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-zinc-200">
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-pressed">
                   <div
                     className="h-full rounded bg-emerald-500 transition-all"
                     style={{ width: `${Math.max(0, Math.min(100, updateDownloadProgress))}%` }}
@@ -983,12 +1015,12 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                 </div>
               ) : null}
               {updateError ? (
-                <div className="mt-1 text-xs text-red-600">检查失败：{updateError}</div>
+                <div className="mt-1 text-xs text-danger">检查失败：{updateError}</div>
               ) : null}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                  className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink hover:bg-subtle disabled:opacity-60"
                   onClick={() => void checkUpdate()}
                   disabled={updateLoading}
                 >
@@ -997,7 +1029,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                 {updateInfo?.hasUpdate && updateInfo.asset ? (
                   <button
                     type="button"
-                    className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                    className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink hover:bg-subtle disabled:opacity-60"
                     onClick={() => void downloadUpdate()}
                     disabled={updateDownloading}
                   >
@@ -1006,7 +1038,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
                 ) : null}
                 <button
                   type="button"
-                  className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900 hover:bg-zinc-50"
+                  className="h-8 rounded-md border border-line bg-panel px-2 text-xs text-ink hover:bg-subtle"
                   onClick={() =>
                     openUrl(updateInfo?.releaseUrl || "https://github.com/alexsunxl/jm-tauri/releases/latest")
                   }

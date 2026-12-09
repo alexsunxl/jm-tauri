@@ -209,7 +209,7 @@ function renderCommentContent(raw: unknown): ReactNode {
               key={`comment-img-${imgIndex++}`}
               src={src}
               alt="comment"
-              className="mt-2 max-w-full rounded-md border border-zinc-200"
+              className="mt-2 max-w-full rounded-md border border-line"
               loading="lazy"
               referrerPolicy="no-referrer"
             />,
@@ -716,27 +716,27 @@ export default function ComicDetailPage(props: {
   ]);
 
   return (
-    <div className="safe-area-top min-h-screen bg-zinc-100 p-4 text-zinc-900 sm:p-6">
+    <div className="safe-area-top min-h-screen bg-canvas p-4 text-ink sm:p-6">
       <div className="mx-auto flex w-full min-w-0 max-w-[900px] flex-col gap-4">
-        <div className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 shadow-sm md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel px-4 py-3 shadow-sm md:flex-row md:items-center md:justify-between">
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <div className="break-words text-base font-semibold text-zinc-900">
+              <div className="break-words text-base font-semibold text-ink">
                 {title}
               </div>
               {usingOfflineAlbum ? (
-                <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+                <span className="rounded border border-warning-line bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
                   离线缓存
                 </span>
               ) : null}
             </div>
-            <div className="break-words text-sm text-zinc-600">
+            <div className="break-words text-sm text-ink-muted">
               {authorText ? `作者：${authorText}` : null}
             </div>
           </div>
           <div className="flex flex-wrap gap-2 md:justify-end">
             <Button
-              className="h-9 rounded-md bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+              className="h-9 rounded-md bg-control px-3 text-sm font-medium text-on-control hover:bg-control-hover disabled:opacity-60"
               disabled={!album || !chapters.length}
               onClick={startOrResumeReading}
             >
@@ -745,7 +745,7 @@ export default function ComicDetailPage(props: {
             </Button>
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-1 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50"
+              className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
               onClick={props.onBack}
             >
               <ArrowLeft className="h-4 w-4" />
@@ -753,7 +753,7 @@ export default function ComicDetailPage(props: {
             </button>
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-1 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
               disabled={localFavBusy}
               onClick={toggleLocalFavorite}
               title="仅保存到本机，不影响在线收藏"
@@ -762,7 +762,7 @@ export default function ComicDetailPage(props: {
               {isLocalFav ? "取消本地" : "本地收藏"}
             </button>
             <Button
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
               disabled={cacheDownloading || !album}
               loading={cacheDownloading}
               onClick={cacheAll}
@@ -777,7 +777,7 @@ export default function ComicDetailPage(props: {
               </span>
             </Button>
             <Button
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
               disabled={toggleBusy || !album}
               loading={toggleBusy}
               onClick={toggleFavorite}
@@ -788,13 +788,13 @@ export default function ComicDetailPage(props: {
         </div>
 
         {errorText ? (
-          <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-red-600 shadow-sm">
+          <div className="rounded-lg border border-line bg-panel p-3 text-sm text-danger shadow-sm">
             {errorText}
           </div>
         ) : null}
 
         {cacheDownloading && cacheProgress ? (
-          <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+          <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
             {cacheProgress.total > 0
               ? `正在缓存：${cacheProgress.done}/${cacheProgress.total}`
               : "正在准备缓存..."}
@@ -803,7 +803,7 @@ export default function ComicDetailPage(props: {
         ) : null}
 
         {loading ? (
-          <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+          <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
             <Loading />
           </div>
         ) : null}
@@ -811,22 +811,22 @@ export default function ComicDetailPage(props: {
         {album ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-[320px_1fr]">
             <div className="flex flex-col gap-3">
-              <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-                <div className="mb-3 text-sm font-medium text-zinc-900">封面</div>
+              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+                <div className="mb-3 text-sm font-medium text-ink">封面</div>
                 <CoverImage
                   src={coverUrl}
                   alt={title}
-                  className="w-full rounded-md border border-zinc-200 bg-zinc-50 object-cover"
+                  className="w-full rounded-md border border-line bg-subtle object-cover"
                 />
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
                 <div className="mb-3 flex items-center justify-between">
-                  <div className="text-sm font-medium text-zinc-900">阅读记录</div>
+                  <div className="text-sm font-medium text-ink">阅读记录</div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle disabled:opacity-60"
                       onClick={jumpToProgress}
                       disabled={!progress?.chapterId}
                     >
@@ -834,14 +834,14 @@ export default function ComicDetailPage(props: {
                     </button>
                     <button
                       type="button"
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
                       onClick={clearProgress}
                     >
                       清除
                     </button>
                   </div>
                 </div>
-                <div className="space-y-1 text-sm text-zinc-700">
+                <div className="space-y-1 text-sm text-ink-secondary">
                   <div>
                     最近阅读：{" "}
                     {progress?.updatedAt
@@ -861,9 +861,9 @@ export default function ComicDetailPage(props: {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-                <div className="mb-3 text-sm font-medium text-zinc-900">信息</div>
-                <div className="space-y-1 text-sm text-zinc-700">
+              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+                <div className="mb-3 text-sm font-medium text-ink">信息</div>
+                <div className="space-y-1 text-sm text-ink-secondary">
                   <div>作品ID：{rootAid}</div>
                   {props.aid !== rootAid ? <div>入口ID：{props.aid}</div> : null}
                   <div>
@@ -886,82 +886,82 @@ export default function ComicDetailPage(props: {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-                <div className="mb-3 text-sm font-medium text-zinc-900">标签</div>
-                <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-zinc-700">
+              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+                <div className="mb-3 text-sm font-medium text-ink">标签</div>
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-ink-secondary">
                   {tags.length ? (
                     tags.map((t) => (
                       <button
                         key={t}
                         type="button"
-                        className="rounded-full border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
+                        className="rounded-full border border-line bg-panel px-2 py-1 text-xs text-ink-secondary hover:bg-subtle"
                         onClick={() => props.onOpenSearch(t)}
                       >
                         {t}
                       </button>
                     ))
                   ) : (
-                    <span className="text-zinc-500">—</span>
+                    <span className="text-ink-subtle">—</span>
                   )}
                 </div>
-                <div className="mb-3 text-sm font-medium text-zinc-900">作者</div>
-                <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-700">
+                <div className="mb-3 text-sm font-medium text-ink">作者</div>
+                <div className="flex flex-wrap items-center gap-2 text-sm text-ink-secondary">
                   {authorList.length ? (
                     authorList.map((name) => (
                       <button
                         key={name}
                         type="button"
-                        className="rounded-full border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50"
+                        className="rounded-full border border-line bg-panel px-2 py-1 text-xs text-ink-secondary hover:bg-subtle"
                         onClick={() => props.onOpenSearch(name)}
                       >
                         {name}
                       </button>
                     ))
                   ) : (
-                    <span className="text-zinc-500">—</span>
+                    <span className="text-ink-subtle">—</span>
                   )}
                 </div>
               </div>
             </div>
 
             <div className="flex flex-col gap-4">
-              <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-                <div className="mb-3 text-sm font-medium text-zinc-900">简介</div>
-                <div className="whitespace-pre-wrap text-sm text-zinc-700">
+              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+                <div className="mb-3 text-sm font-medium text-ink">简介</div>
+                <div className="whitespace-pre-wrap text-sm text-ink-secondary">
                   {album.description || "—"}
                 </div>
 
-                <div className="mt-4 mb-2 text-sm font-medium text-zinc-900">章节</div>
+                <div className="mt-4 mb-2 text-sm font-medium text-ink">章节</div>
                 <div className="flex flex-wrap gap-2">
                   {chapters.length ? (
                     chapters.map((c) => (
                       <button
                         key={toNavigationId(c.id)}
                         type="button"
-                        className="inline-flex items-center rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                        className="inline-flex items-center rounded-md border border-line bg-panel px-3 py-2 text-sm text-ink hover:bg-subtle"
                         onClick={() => openChapter(c, 1)}
                       >
                         {isSingle ? "阅读" : formatChapterTitle(c)}
                       </button>
                     ))
                   ) : (
-                    <div className="text-sm text-zinc-600">暂无章节信息</div>
+                    <div className="text-sm text-ink-muted">暂无章节信息</div>
                   )}
                 </div>
               </div>
 
-              <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-sm font-medium text-zinc-900">
+                    <div className="text-sm font-medium text-ink">
                       评论{commentTotal != null ? `（${commentTotal}）` : ""}
                     </div>
-                    <div className="text-xs text-zinc-500">第 {commentPage} 页</div>
+                    <div className="text-xs text-ink-subtle">第 {commentPage} 页</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
                       onClick={() => setCommentPage((p) => Math.max(1, p - 1))}
                       disabled={commentLoading || commentPage <= 1}
                     >
@@ -969,7 +969,7 @@ export default function ComicDetailPage(props: {
                     </button>
                     <button
                       type="button"
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
                       onClick={() => setCommentPage((p) => p + 1)}
                       disabled={commentLoading || !commentHasNext}
                     >
@@ -977,7 +977,7 @@ export default function ComicDetailPage(props: {
                     </button>
                     <button
                       type="button"
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
                       onClick={() => void mutateComments()}
                       disabled={commentLoading}
                     >
@@ -986,13 +986,13 @@ export default function ComicDetailPage(props: {
                   </div>
                 </div>
 
-                <div className="mb-3 rounded-md border border-zinc-200 bg-zinc-50 p-3">
+                <div className="mb-3 rounded-md border border-line bg-subtle p-3">
                   {commentReplyTo ? (
-                    <div className="mb-2 flex items-center justify-between text-xs text-zinc-500">
+                    <div className="mb-2 flex items-center justify-between text-xs text-ink-subtle">
                       <span>回复 @ {commentUserName(commentReplyTo)}</span>
                       <button
                         type="button"
-                        className="text-xs text-zinc-500 hover:text-zinc-700"
+                        className="text-xs text-ink-subtle hover:text-ink-secondary"
                         onClick={() => setCommentReplyTo(null)}
                         disabled={commentBusy}
                       >
@@ -1001,18 +1001,18 @@ export default function ComicDetailPage(props: {
                     </div>
                   ) : null}
                   <textarea
-                    className="h-24 w-full resize-none rounded-md border border-zinc-200 bg-white p-2 text-sm text-zinc-900 placeholder:text-zinc-400"
+                    className="h-24 w-full resize-none rounded-md border border-line bg-panel p-2 text-sm text-ink placeholder:text-ink-faint"
                     placeholder="写下你的评论..."
                     value={commentInput}
                     onChange={(e) => setCommentInput(e.currentTarget.value)}
                     disabled={commentBusy}
                   />
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <div className="text-xs text-zinc-500">
+                    <div className="text-xs text-ink-subtle">
                       {commentBusy ? "正在发送..." : "发表评论"}
                     </div>
                     <Button
-                      className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                      className="h-8 rounded-md border border-line bg-panel px-3 text-sm text-ink hover:bg-subtle disabled:opacity-60"
                       disabled={commentBusy || !commentInput.trim()}
                       loading={commentBusy}
                       onClick={sendComment}
@@ -1021,12 +1021,12 @@ export default function ComicDetailPage(props: {
                     </Button>
                   </div>
                   {commentActionError ? (
-                    <div className="mt-2 text-xs text-red-600">{commentActionError}</div>
+                    <div className="mt-2 text-xs text-danger">{commentActionError}</div>
                   ) : null}
                 </div>
 
                 {commentErrorText ? (
-                  <div className="mb-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+                  <div className="mb-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
                     {commentErrorText}
                   </div>
                 ) : null}
@@ -1047,37 +1047,37 @@ export default function ComicDetailPage(props: {
                       return (
                         <div
                           key={`${cid}-${idx}`}
-                          className="rounded-md border border-zinc-200 bg-white p-3"
+                          className="rounded-md border border-line bg-panel p-3"
                         >
                           <div className="flex items-start gap-3">
                             {avatar ? (
                               <img
                                 src={avatar}
                                 alt={name}
-                                className="h-9 w-9 flex-none rounded-full border border-zinc-200 object-cover"
+                                className="h-9 w-9 flex-none rounded-full border border-line object-cover"
                                 loading="lazy"
                               />
                             ) : (
-                              <div className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-xs text-zinc-400">
+                              <div className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-line bg-subtle text-xs text-ink-faint">
                                 用户
                               </div>
                             )}
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-medium text-zinc-900">{name}</span>
+                                <span className="text-sm font-medium text-ink">{name}</span>
                                 {level ? (
-                                  <span className="text-xs text-zinc-500">{level}</span>
+                                  <span className="text-xs text-ink-subtle">{level}</span>
                                 ) : null}
                                 {time ? (
-                                  <span className="text-xs text-zinc-400">{time}</span>
+                                  <span className="text-xs text-ink-faint">{time}</span>
                                 ) : null}
                               </div>
-                              <div className="mt-1 whitespace-pre-wrap text-sm text-zinc-700">{content}</div>
-                              <div className="mt-2 flex items-center gap-3 text-xs text-zinc-500">
+                              <div className="mt-1 whitespace-pre-wrap text-sm text-ink-secondary">{content}</div>
+                              <div className="mt-2 flex items-center gap-3 text-xs text-ink-subtle">
                                 {likes ? <span>赞 {likes}</span> : null}
                                 <button
                                   type="button"
-                                  className="text-xs text-zinc-500 hover:text-zinc-700"
+                                  className="text-xs text-ink-subtle hover:text-ink-secondary"
                                   onClick={() => setCommentReplyTo(item)}
                                   disabled={commentBusy}
                                 >
@@ -1088,7 +1088,7 @@ export default function ComicDetailPage(props: {
                           </div>
 
                           {replies.length ? (
-                            <div className="mt-3 space-y-2 border-l-2 border-zinc-100 pl-3">
+                            <div className="mt-3 space-y-2 border-l-2 border-line-soft pl-3">
                               {replies.map((reply, ridx) => {
                                 const rid = commentId(reply) || `reply-${ridx}`;
                                 const rname = commentUserName(reply);
@@ -1097,24 +1097,24 @@ export default function ComicDetailPage(props: {
                                 const rcontent = renderCommentContent((reply as any)?.content) || "—";
                                 const rlikes = toText((reply as any)?.likes);
                                 return (
-                                  <div key={`${rid}-${ridx}`} className="rounded-md bg-zinc-50 p-2">
+                                  <div key={`${rid}-${ridx}`} className="rounded-md bg-subtle p-2">
                                     <div className="flex flex-wrap items-center gap-2">
-                                      <span className="text-xs font-medium text-zinc-900">{rname}</span>
+                                      <span className="text-xs font-medium text-ink">{rname}</span>
                                       {rlevel ? (
-                                        <span className="text-[11px] text-zinc-500">{rlevel}</span>
+                                        <span className="text-[11px] text-ink-subtle">{rlevel}</span>
                                       ) : null}
                                       {rtime ? (
-                                        <span className="text-[11px] text-zinc-400">{rtime}</span>
+                                        <span className="text-[11px] text-ink-faint">{rtime}</span>
                                       ) : null}
                                     </div>
-                                    <div className="mt-1 whitespace-pre-wrap text-xs text-zinc-700">
+                                    <div className="mt-1 whitespace-pre-wrap text-xs text-ink-secondary">
                                       {rcontent}
                                     </div>
-                                    <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
+                                    <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-subtle">
                                       {rlikes ? <span>赞 {rlikes}</span> : null}
                                       <button
                                         type="button"
-                                        className="text-[11px] text-zinc-500 hover:text-zinc-700"
+                                        className="text-[11px] text-ink-subtle hover:text-ink-secondary"
                                         onClick={() => setCommentReplyTo(reply)}
                                         disabled={commentBusy}
                                       >
@@ -1131,7 +1131,7 @@ export default function ComicDetailPage(props: {
                     })}
                   </div>
                 ) : (
-                  <div className="text-sm text-zinc-600">暂无评论</div>
+                  <div className="text-sm text-ink-muted">暂无评论</div>
                 )}
               </div>
             </div>

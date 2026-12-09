@@ -75,7 +75,7 @@ function rowFromLocalProgress(progress: ReadProgress, idx: number): HistoryRow {
 
 function EmptyList(props: { text: string }) {
   return (
-    <div className="rounded-md border border-dashed border-zinc-200 p-3 text-center text-sm text-zinc-500">
+    <div className="rounded-md border border-dashed border-line p-3 text-center text-sm text-ink-subtle">
       {props.text}
     </div>
   );
@@ -83,7 +83,7 @@ function EmptyList(props: { text: string }) {
 
 function LocalBadge() {
   return (
-    <span className="inline-flex h-5 items-center rounded border border-amber-200 bg-amber-50 px-1.5 text-xs text-amber-700">
+    <span className="inline-flex h-5 items-center rounded border border-warning-line bg-warning-soft px-1.5 text-xs text-warning">
       本地
     </span>
   );
@@ -96,10 +96,10 @@ function HistoryCard(props: {
 }) {
   const row = props.row;
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-md border border-zinc-200 bg-white">
+    <div className="flex h-full flex-col overflow-hidden rounded-md border border-line bg-panel">
       <button
         type="button"
-        className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100"
+        className="relative aspect-[3/4] w-full overflow-hidden bg-canvas"
         onClick={() => row.aid && props.onOpenComic(row.aid)}
         disabled={!row.aid}
       >
@@ -108,7 +108,7 @@ function HistoryCard(props: {
       <div className="flex flex-1 flex-col gap-1 p-2">
         <button
           type="button"
-          className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+          className="line-clamp-2 text-left text-sm font-medium text-ink hover:underline"
           onClick={() => row.aid && props.onOpenComic(row.aid)}
           disabled={!row.aid}
         >
@@ -119,13 +119,13 @@ function HistoryCard(props: {
             <LocalBadge />
           </div>
         ) : null}
-        <div className="truncate text-xs text-zinc-600">
+        <div className="truncate text-xs text-ink-muted">
           {row.author ? `作者：${row.author}` : "作者：—"}
         </div>
-        <div className="truncate text-xs text-zinc-500">AID：{row.aid || "—"}</div>
+        <div className="truncate text-xs text-ink-subtle">AID：{row.aid || "—"}</div>
         <button
           type="button"
-          className="mt-auto h-7 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50"
+          className="mt-auto h-7 rounded-md border border-line bg-panel text-xs text-ink hover:bg-subtle"
           onClick={() => row.aid && props.onRead(row)}
           disabled={!row.aid}
         >
@@ -143,14 +143,14 @@ function HistoryRowItem(props: {
 }) {
   const row = props.row;
   return (
-    <div className="flex items-center gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2">
-      <div className="h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
+    <div className="flex items-center gap-3 rounded-md border border-line bg-panel px-3 py-2">
+      <div className="h-16 w-12 flex-none overflow-hidden rounded bg-canvas">
         <CoverImage src={row.coverUrl} alt={row.title} className="h-full w-full object-cover" />
       </div>
       <div className="min-w-0 flex-1">
         <button
           type="button"
-          className="line-clamp-2 w-full text-left text-sm font-medium text-zinc-900 hover:underline"
+          className="line-clamp-2 w-full text-left text-sm font-medium text-ink hover:underline"
           onClick={() => row.aid && props.onOpenComic(row.aid)}
           disabled={!row.aid}
         >
@@ -161,7 +161,7 @@ function HistoryRowItem(props: {
             <LocalBadge />
           </div>
         ) : null}
-        <div className="truncate text-xs text-zinc-600">
+        <div className="truncate text-xs text-ink-muted">
           {row.author ? `作者：${row.author} · ` : ""}
           AID：{row.aid || "—"}
         </div>
@@ -169,7 +169,7 @@ function HistoryRowItem(props: {
       <div className="flex flex-none items-center gap-2">
         <button
           type="button"
-          className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+          className="h-8 whitespace-nowrap rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
           onClick={() => row.aid && props.onRead(row)}
           disabled={!row.aid}
         >
@@ -358,13 +358,13 @@ export default function HistoryPage(props: {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border border-zinc-200 bg-white p-3 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm font-medium text-zinc-900">浏览记录</div>
+          <div className="text-sm font-medium text-ink">浏览记录</div>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
               onClick={() => {
                 void mutate();
                 void mutateLocalProgress();
@@ -378,8 +378,8 @@ export default function HistoryPage(props: {
         </div>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">本地记录</div>
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">本地记录</div>
         {localRows.length === 0 ? (
           <EmptyList text="暂无本地浏览记录" />
         ) : viewMode === "card" ? (
@@ -407,23 +407,23 @@ export default function HistoryPage(props: {
         )}
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="text-sm font-medium text-zinc-900">服务端记录</div>
+          <div className="text-sm font-medium text-ink">服务端记录</div>
           {hasLogin && total != null ? (
-            <div className="text-xs text-zinc-500">共 {String(total)} 条</div>
+            <div className="text-xs text-ink-subtle">共 {String(total)} 条</div>
           ) : null}
         </div>
 
         {!hasLogin ? (
-          <div className="rounded-md border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center text-sm text-zinc-500">
+          <div className="rounded-md border border-dashed border-line bg-subtle p-4 text-center text-sm text-ink-subtle">
             <div>未登录：无法查看服务端浏览记录。</div>
-            <div className="mt-1 text-xs text-zinc-400">
+            <div className="mt-1 text-xs text-ink-faint">
               登录后可查看账号浏览记录；本地记录不受影响。
             </div>
             <button
               type="button"
-              className="mt-3 h-8 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-900 hover:bg-zinc-100"
+              className="mt-3 h-8 rounded-md border border-line-strong bg-panel px-3 text-sm text-ink hover:bg-canvas"
               onClick={() => navigate("/login", { state: { from: location } })}
             >
               去登录
@@ -434,7 +434,7 @@ export default function HistoryPage(props: {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+                className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
                 onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
                 disabled={historyLoading || historyPage <= 1}
               >
@@ -442,7 +442,7 @@ export default function HistoryPage(props: {
               </button>
               <button
                 type="button"
-                className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+                className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
                 onClick={() => setHistoryPage((p) => p + 1)}
                 disabled={historyLoading || historyPage >= maxPage}
               >
@@ -454,13 +454,13 @@ export default function HistoryPage(props: {
                   type="number"
                   min={1}
                   max={maxPage}
-                  className="h-9 w-20 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+                  className="h-9 w-20 rounded-md border border-line bg-panel px-2 text-sm"
                   value={jumpValue}
                   onChange={(e) => setJumpValue(e.currentTarget.value)}
                 />
                 <button
                   type="button"
-                  className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+                  className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
                   onClick={() => {
                     const next = Number(jumpValue);
                     if (!Number.isFinite(next)) return;
@@ -471,12 +471,12 @@ export default function HistoryPage(props: {
                 >
                   跳转
                 </button>
-                <div className="text-xs text-zinc-500">共 {maxPage} 页</div>
+                <div className="text-xs text-ink-subtle">共 {maxPage} 页</div>
               </div>
             </div>
 
             {historyErrorText ? (
-              <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+              <div className="mt-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
                 {historyErrorText}
               </div>
             ) : null}
@@ -484,7 +484,7 @@ export default function HistoryPage(props: {
             {historyLoading ? (
               <Loading />
             ) : (
-              <div className="mt-3 text-sm text-zinc-600">当前页 {serverRows.length} 条</div>
+              <div className="mt-3 text-sm text-ink-muted">当前页 {serverRows.length} 条</div>
             )}
 
             {viewMode === "card" ? (

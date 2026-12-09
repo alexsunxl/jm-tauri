@@ -110,7 +110,7 @@ const ReadingLoadInfo = memo(function ReadingLoadInfo(props: {
         <span className="ml-2 opacity-75">{open ? "收起" : "展开"}</span>
       </button>
       {open ? (
-        <div className="mt-2 max-w-[85vw] rounded-lg border border-zinc-200 bg-white/95 p-3 text-xs text-zinc-700 shadow-lg backdrop-blur">
+        <div className="mt-2 max-w-[85vw] rounded-lg border border-line bg-panel/95 p-3 text-xs text-ink-secondary shadow-lg backdrop-blur">
           <div>共 {props.imagesLength} 张（图片域名：{props.imgBase}）</div>
           {props.scrambleId != null ? <div>scramble_id：{props.scrambleId}</div> : null}
           {props.scrambleError ? <div>scramble获取失败：{props.scrambleError}</div> : null}
@@ -124,7 +124,7 @@ const ReadingLoadInfo = memo(function ReadingLoadInfo(props: {
           {props.errorCount > 0 ? (
             <button
               type="button"
-              className="mt-2 inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700 hover:bg-red-100"
+              className="mt-2 inline-flex items-center gap-1 rounded-md border border-danger-line bg-danger-soft px-2 py-1 text-xs text-danger hover:bg-danger-hover"
               onClick={props.onRetryAllErrors}
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -721,8 +721,8 @@ const ProcessedImage = memo(function ProcessedImage(props: {
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const containerClass = props.error
-    ? "relative w-full overflow-hidden rounded-md border border-zinc-200 bg-white"
-    : "relative w-full overflow-hidden bg-white";
+    ? "relative w-full overflow-hidden rounded-md border border-line bg-panel"
+    : "relative w-full overflow-hidden bg-panel";
   const containerStyle = { height: `${props.height}px` };
 
   useEffect(() => {
@@ -745,12 +745,12 @@ const ProcessedImage = memo(function ProcessedImage(props: {
     const retryNote = `重试次数：${retryCount}`;
     return (
       <div ref={ref} className={containerClass} style={containerStyle}>
-        <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-sm text-red-600">
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-sm text-danger">
           <div>图片加载失败：{props.error}</div>
-          <div className="text-xs text-red-500">{retryNote}</div>
+          <div className="text-xs text-danger">{retryNote}</div>
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+            className="inline-flex items-center gap-1 rounded-md border border-danger-line bg-panel px-2 py-1 text-xs text-danger hover:bg-danger-soft"
             onClick={() => props.onRetry(props.index)}
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -768,7 +768,7 @@ const ProcessedImage = memo(function ProcessedImage(props: {
         className={containerClass}
         style={containerStyle}
       >
-        <div className="flex h-full w-full items-center justify-center p-3 text-sm text-zinc-500">
+        <div className="flex h-full w-full items-center justify-center p-3 text-sm text-ink-subtle">
           {props.isQueued ? `${props.alt} · 等待加载` : (
             <PageDownloadRing page={props.index + 1} transfer={props.transfer} />
           )}
@@ -1437,13 +1437,13 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
       />
 
       {loading ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+        <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
           <Loading />
         </div>
       ) : null}
 
       {!loading && chapter && images.length === 0 ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+        <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
           没有图片数据（chapter.images 为空）
         </div>
       ) : null}
@@ -1928,7 +1928,7 @@ export default function ReadingPage(props: {
   return (
     <ReadingPullContainer
       rootRef={rootRef}
-      className="safe-area-top min-h-screen bg-zinc-100 p-4 text-zinc-900 sm:p-6"
+      className="safe-area-top min-h-screen bg-canvas p-4 text-ink sm:p-6"
       loading={false}
       onRefresh={handleRefresh}
       canPullUp={Boolean(nextChapter) && !continuousReading}

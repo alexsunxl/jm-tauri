@@ -458,16 +458,16 @@ export default function LocalFavoritesPage(props: {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
         收藏(本地) · 当前：{visible.length}
-        <span className="text-zinc-400">（总数：{stats.total}）</span>
+        <span className="text-ink-faint">（总数：{stats.total}）</span>
       </div>
 
-      <div className="min-w-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">列表</div>
+      <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">列表</div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex h-9 shrink-0 rounded-md border border-zinc-200 bg-white p-0.5 text-sm">
+          <div className="flex h-9 shrink-0 rounded-md border border-line bg-panel p-0.5 text-sm">
             {(
               [
                 { key: "all", label: "全选" },
@@ -481,7 +481,7 @@ export default function LocalFavoritesPage(props: {
                   key={opt.key}
                   type="button"
                   className={`h-8 rounded-sm px-3 text-sm ${
-                    active ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-50"
+                    active ? "bg-control text-on-control" : "text-ink-secondary hover:bg-subtle"
                   }`}
                   onClick={() => { setSelectedTag(null); setTypeFilter(opt.key); }}
                   aria-pressed={active}
@@ -500,7 +500,7 @@ export default function LocalFavoritesPage(props: {
                 key={tag == null ? "all" : `tag:${tag}`}
                 type="button"
                 className={`rounded border px-2 py-0.5 text-xs leading-4 ${
-                  activeTag === tag ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                  activeTag === tag ? "border-control bg-control text-on-control" : "border-line bg-panel text-ink-secondary hover:bg-subtle"
                 }`}
                 aria-pressed={activeTag === tag}
                 onClick={() => setSelectedTag(tag)}
@@ -514,13 +514,13 @@ export default function LocalFavoritesPage(props: {
               title="清除标签筛选"
               disabled={activeTag == null}
               onClick={() => setSelectedTag(null)}
-              className="rounded border border-zinc-200 px-1.5 py-0.5 text-xs leading-4 text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
+              className="rounded border border-line px-1.5 py-0.5 text-xs leading-4 text-ink-muted hover:bg-subtle disabled:opacity-40"
             >×</button>
           </div>
         ) : null}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-b border-zinc-100 pb-3">
-          <div className="flex h-9 shrink-0 rounded-md border border-zinc-200 bg-white p-0.5 text-sm">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-b border-line-soft pb-3">
+          <div className="flex h-9 shrink-0 rounded-md border border-line bg-panel p-0.5 text-sm">
             {(
               [
                 { key: "lastRead", label: "最后阅读时间" },
@@ -533,7 +533,7 @@ export default function LocalFavoritesPage(props: {
                   key={opt.key}
                   type="button"
                   className={`h-8 rounded-sm px-3 text-sm ${
-                    active ? "bg-zinc-900 text-white" : "text-zinc-700 hover:bg-zinc-50"
+                    active ? "bg-control text-on-control" : "text-ink-secondary hover:bg-subtle"
                   }`}
                   onClick={() => setSortMode(opt.key)}
                   aria-pressed={active}
@@ -544,14 +544,14 @@ export default function LocalFavoritesPage(props: {
             })}
           </div>
           <input
-            className="h-9 min-w-[180px] flex-1 rounded-md border border-zinc-200 bg-white px-3 text-sm"
+            className="h-9 min-w-[180px] flex-1 rounded-md border border-line bg-panel px-3 text-sm"
             placeholder="过滤：标题/作者/AID"
             value={filter}
             onChange={(e) => setFilter(e.currentTarget.value)}
           />
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50 disabled:opacity-60"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle disabled:opacity-60"
             onClick={() => void load()}
             disabled={loading}
           >
@@ -564,7 +564,7 @@ export default function LocalFavoritesPage(props: {
           <div className="mt-3 flex items-center justify-end">
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-line bg-panel px-3 text-sm text-ink hover:bg-subtle disabled:opacity-60"
               onClick={() => {
                 void scanLatestChapters();
               }}
@@ -577,7 +577,7 @@ export default function LocalFavoritesPage(props: {
         ) : null}
 
         {error ? (
-          <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+          <div className="mt-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
             {error}
           </div>
         ) : null}
@@ -595,11 +595,11 @@ export default function LocalFavoritesPage(props: {
               return (
                 <div
                   key={it.aid}
-                  className="relative flex h-full flex-col overflow-hidden rounded-md border border-zinc-200 bg-white"
+                  className="relative flex h-full flex-col overflow-hidden rounded-md border border-line bg-panel"
                 >
                   <button
                     type="button"
-                    className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100"
+                    className="relative aspect-[3/4] w-full overflow-hidden bg-canvas"
                     onClick={() => props.onOpenComic(it.aid)}
                   >
                     <CoverImage
@@ -611,7 +611,7 @@ export default function LocalFavoritesPage(props: {
                   <div className="flex flex-1 flex-col p-2">
                     <button
                       type="button"
-                      className="text-left text-sm font-medium text-zinc-900 hover:underline"
+                      className="text-left text-sm font-medium text-ink hover:underline"
                       onClick={() => props.onOpenComic(it.aid)}
                     >
                       <span className="block h-10 line-clamp-2 leading-5">
@@ -619,7 +619,7 @@ export default function LocalFavoritesPage(props: {
                       </span>
                     </button>
                     <div className="mt-1 flex flex-1 flex-col gap-1">
-                      <div className="truncate text-xs text-zinc-600">
+                      <div className="truncate text-xs text-ink-muted">
                         {it.author ? `作者：${it.author}` : "作者：—"}
                       </div>
                       {isFollowed ? (
@@ -627,17 +627,17 @@ export default function LocalFavoritesPage(props: {
                           已追更
                         </div>
                       ) : null}
-                      {readHint ? <div className="text-xs text-zinc-500">{readHint}</div> : null}
+                      {readHint ? <div className="text-xs text-ink-subtle">{readHint}</div> : null}
                       {it.latestChapterSort ? (
-                        <div className="text-xs text-zinc-500">
+                        <div className="text-xs text-ink-subtle">
                           最新：第{it.latestChapterSort}话
                         </div>
                       ) : null}
-                      <div className="truncate text-xs text-zinc-500">AID：{it.aid}</div>
+                      <div className="truncate text-xs text-ink-subtle">AID：{it.aid}</div>
                       <div className="mt-auto flex items-center gap-2">
                         <button
                           type="button"
-                          className="h-7 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                          className="h-7 flex-1 rounded-md border border-line bg-panel text-xs text-ink hover:bg-subtle disabled:opacity-60"
                           onClick={() => openReaderFromAid(it.aid, progress)}
                           disabled={!!openReaderLoading[it.aid]}
                         >
@@ -650,7 +650,7 @@ export default function LocalFavoritesPage(props: {
                         </button>
                         <button
                           type="button"
-                          className="h-7 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-red-600 hover:bg-zinc-50"
+                          className="h-7 flex-1 rounded-md border border-line bg-panel text-xs text-danger hover:bg-subtle"
                           onClick={() => void remove(it.aid)}
                         >
                           取消本地
@@ -673,10 +673,10 @@ export default function LocalFavoritesPage(props: {
               return (
                 <div
                   key={it.aid}
-                  className="relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-zinc-200 bg-white px-3 py-2 sm:flex-row sm:items-center sm:gap-3"
+                  className="relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-line bg-panel px-3 py-2 sm:flex-row sm:items-center sm:gap-3"
                 >
                   <div className="flex w-full min-w-0 items-center gap-3 sm:flex-1">
-                    <div className="h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
+                    <div className="h-16 w-12 flex-none overflow-hidden rounded bg-canvas">
                       <CoverImage
                         src={cover}
                         alt={it.title || `AID ${it.aid}`}
@@ -686,7 +686,7 @@ export default function LocalFavoritesPage(props: {
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
-                        className="line-clamp-2 w-full text-left text-sm font-medium text-zinc-900 hover:underline"
+                        className="line-clamp-2 w-full text-left text-sm font-medium text-ink hover:underline"
                         onClick={() => props.onOpenComic(it.aid)}
                       >
                         {it.title || `AID ${it.aid}`}
@@ -697,14 +697,14 @@ export default function LocalFavoritesPage(props: {
                         </div>
                       ) : null}
                       {readHint ? (
-                        <div className="mt-1 text-xs text-zinc-500">{readHint}</div>
+                        <div className="mt-1 text-xs text-ink-subtle">{readHint}</div>
                       ) : null}
                       {it.latestChapterSort ? (
-                        <div className="mt-1 text-xs text-zinc-500">
+                        <div className="mt-1 text-xs text-ink-subtle">
                           最新：第{it.latestChapterSort}话
                         </div>
                       ) : null}
-                      <div className="truncate text-xs text-zinc-600">
+                      <div className="truncate text-xs text-ink-muted">
                         {it.author ? `作者：${it.author} · ` : ""}
                         AID：{it.aid}
                       </div>
@@ -713,7 +713,7 @@ export default function LocalFavoritesPage(props: {
                   <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-none sm:justify-end">
                     <button
                       type="button"
-                      className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                      className="h-8 whitespace-nowrap rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle disabled:opacity-60"
                       onClick={() => openReaderFromAid(it.aid, progress)}
                       disabled={!!openReaderLoading[it.aid]}
                     >
@@ -726,14 +726,14 @@ export default function LocalFavoritesPage(props: {
                     </button>
                     <button
                       type="button"
-                      className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                      className="h-8 whitespace-nowrap rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
                       onClick={() => props.onOpenComic(it.aid)}
                     >
                       详情
                     </button>
                     <button
                       type="button"
-                      className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-red-600 hover:bg-zinc-50"
+                      className="h-8 whitespace-nowrap rounded-md border border-line bg-panel px-2 text-sm text-danger hover:bg-subtle"
                       onClick={() => void remove(it.aid)}
                     >
                       取消本地
@@ -745,42 +745,42 @@ export default function LocalFavoritesPage(props: {
           </div>
         )}
         {!visible.length && !loading ? (
-          <div className="text-sm text-zinc-600">暂无本地收藏</div>
+          <div className="text-sm text-ink-muted">暂无本地收藏</div>
         ) : null}
       </div>
 
       {scanModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="flex h-[min(78vh,640px)] w-full max-w-2xl flex-col rounded-lg border border-zinc-200 bg-white p-4 shadow-xl">
-            <div className="text-base font-semibold text-zinc-900">扫描多话最新章节</div>
+          <div className="flex h-[min(78vh,640px)] w-full max-w-2xl flex-col rounded-lg border border-line bg-panel p-4 shadow-xl">
+            <div className="text-base font-semibold text-ink">扫描多话最新章节</div>
 
-            <div className="mt-3 flex items-center justify-between gap-3 text-sm text-zinc-700">
+            <div className="mt-3 flex items-center justify-between gap-3 text-sm text-ink-secondary">
               <div className="inline-flex items-center gap-2">
                 {scanLatestLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 <span>{scanLatestLoading ? "扫描中..." : "扫描完成"}</span>
               </div>
-              <div className="text-zinc-600">
+              <div className="text-ink-muted">
                 进度：
-                <span className="font-medium text-zinc-900">
+                <span className="font-medium text-ink">
                   {scanProgress.scanned}/{scanProgress.total}
                 </span>
               </div>
             </div>
 
-            <div className="mt-3 flex-1 overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 p-3">
+            <div className="mt-3 flex-1 overflow-y-auto rounded-md border border-line bg-subtle p-3">
               {scanRows.length === 0 ? (
-                <div className="text-sm text-zinc-500">等待扫描播报...</div>
+                <div className="text-sm text-ink-subtle">等待扫描播报...</div>
               ) : (
                 <div className="flex flex-col gap-2">
                   {scanRows.map((row) => (
                     <div
                       key={row.key}
-                      className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm"
+                      className="rounded-md border border-line bg-panel px-3 py-2 text-sm"
                     >
-                      <div className="truncate font-medium text-zinc-900">{row.title || "未知漫画"}</div>
+                      <div className="truncate font-medium text-ink">{row.title || "未知漫画"}</div>
                       <div
                         className={`mt-1 text-xs ${
-                          row.status === "failed" ? "text-red-600" : "text-zinc-600"
+                          row.status === "failed" ? "text-danger" : "text-ink-muted"
                         }`}
                       >
                         {formatScanRowText(row)}
@@ -794,7 +794,7 @@ export default function LocalFavoritesPage(props: {
             <div className="mt-3 flex justify-end">
               <button
                 type="button"
-                className="h-9 rounded-md border border-zinc-200 bg-white px-4 text-sm text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+                className="h-9 rounded-md border border-line bg-panel px-4 text-sm text-ink hover:bg-subtle disabled:opacity-60"
                 onClick={() => {
                   void cancelScanLatest();
                 }}

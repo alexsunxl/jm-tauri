@@ -3,16 +3,84 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
+  --app-canvas: 244 244 245;
+  --app-panel: 255 255 255;
+  --app-subtle: 250 250 250;
+  --app-pressed: 228 228 231;
+  --app-ink: 24 24 27;
+  --app-ink-strong: 39 39 42;
+  --app-ink-secondary: 63 63 70;
+  --app-ink-muted: 82 82 91;
+  --app-ink-subtle: 113 113 122;
+  --app-ink-faint: 113 113 122;
+  --app-line: 228 228 231;
+  --app-line-soft: 244 244 245;
+  --app-line-strong: 212 212 216;
+  --app-line-focus: 113 113 122;
+  --app-control: 24 24 27;
+  --app-control-hover: 39 39 42;
+  --app-control-active: 9 9 11;
+  --app-on-control: 255 255 255;
+  --app-danger: 185 28 28;
+  --app-danger-soft: 254 242 242;
+  --app-danger-hover: 254 226 226;
+  --app-danger-line: 254 202 202;
+  --app-success: 4 120 87;
+  --app-success-line: 167 243 208;
+  --app-warning: 146 64 14;
+  --app-warning-soft: 255 251 235;
+  --app-warning-line: 253 230 138;
+  --app-link: 37 99 235;
+  --app-link-hover: 29 78 216;
   --safe-area-inset-top: env(safe-area-inset-top, 0px);
   --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-top: var(--safe-area-inset-top);
   --safe-area-bottom: var(--safe-area-inset-bottom);
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --app-canvas: 16 16 19;
+  --app-panel: 27 27 31;
+  --app-subtle: 35 35 40;
+  --app-pressed: 51 51 58;
+  --app-ink: 244 244 245;
+  --app-ink-strong: 228 228 231;
+  --app-ink-secondary: 212 212 216;
+  --app-ink-muted: 183 183 191;
+  --app-ink-subtle: 161 161 171;
+  --app-ink-faint: 161 161 171;
+  --app-line: 63 63 70;
+  --app-line-soft: 45 45 52;
+  --app-line-strong: 82 82 91;
+  --app-line-focus: 161 161 171;
+  --app-control: 228 228 231;
+  --app-control-hover: 244 244 245;
+  --app-control-active: 212 212 216;
+  --app-on-control: 24 24 27;
+  --app-danger: 252 165 165;
+  --app-danger-soft: 60 26 30;
+  --app-danger-hover: 76 35 39;
+  --app-danger-line: 127 46 52;
+  --app-success: 110 231 183;
+  --app-success-line: 35 105 78;
+  --app-warning: 252 211 77;
+  --app-warning-soft: 55 39 19;
+  --app-warning-line: 117 85 31;
+  --app-link: 147 197 253;
+  --app-link-hover: 191 219 254;
+}
+
 html,
 body,
 #root {
   min-height: 100%;
+}
+
+body {
+  background-color: rgb(var(--app-canvas));
+  color: rgb(var(--app-ink));
 }
 
 .safe-area-top {

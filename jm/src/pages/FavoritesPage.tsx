@@ -210,16 +210,16 @@ export default function FavoritesPage(props: {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="rounded-lg border border-zinc-200 bg-white p-3 text-sm text-zinc-600 shadow-sm">
+      <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
         收藏(在线) · {header}
       </div>
 
-      <div className="min-w-0 overflow-hidden rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-zinc-900">列表</div>
+      <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel p-4 shadow-sm">
+        <div className="mb-3 text-sm font-medium text-ink">列表</div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            className="h-9 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            className="h-9 rounded-md border border-line bg-panel px-2 text-sm"
             value={favoriteSort}
             onChange={(e) => setFavoriteSort(e.currentTarget.value as "mr" | "mp")}
           >
@@ -227,7 +227,7 @@ export default function FavoritesPage(props: {
             <option value="mp">按更新时间</option>
           </select>
           <select
-            className="h-9 min-w-[140px] rounded-md border border-zinc-200 bg-white px-2 text-sm"
+            className="h-9 min-w-[140px] rounded-md border border-line bg-panel px-2 text-sm"
             value={favoriteFolderId}
             onChange={(e) => setFavoriteFolderId(e.currentTarget.value)}
           >
@@ -242,7 +242,7 @@ export default function FavoritesPage(props: {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
               onClick={() => setFavoritePage((p) => Math.max(1, p - 1))}
               disabled={favoriteLoading || favoritePage <= 1}
             >
@@ -250,7 +250,7 @@ export default function FavoritesPage(props: {
             </button>
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
               onClick={() => setFavoritePage((p) => p + 1)}
               disabled={favoriteLoading}
             >
@@ -258,7 +258,7 @@ export default function FavoritesPage(props: {
             </button>
             <button
               type="button"
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+              className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
               onClick={() => void mutate()}
               disabled={favoriteLoading}
             >
@@ -270,14 +270,14 @@ export default function FavoritesPage(props: {
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <input
-            className="h-9 flex-1 rounded-md border border-zinc-200 bg-white px-3 text-sm"
+            className="h-9 flex-1 rounded-md border border-line bg-panel px-3 text-sm"
             placeholder="新建收藏文件夹名称"
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.currentTarget.value)}
           />
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm hover:bg-subtle"
             onClick={() => void addFolder()}
             disabled={!newFolderName.trim() || favoriteLoading}
           >
@@ -285,7 +285,7 @@ export default function FavoritesPage(props: {
           </button>
           <button
             type="button"
-            className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm text-red-600 hover:bg-zinc-50"
+            className="h-9 rounded-md border border-line bg-panel px-3 text-sm text-danger hover:bg-subtle"
             onClick={() => void delFolder(favoriteFolderId)}
             disabled={favoriteFolderId === "0" || favoriteLoading}
           >
@@ -294,7 +294,7 @@ export default function FavoritesPage(props: {
         </div>
 
         {favoriteErrorText || actionError ? (
-          <div className="mt-3 rounded-md border border-zinc-200 bg-white p-2 text-sm text-red-600">
+          <div className="mt-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
             {favoriteErrorText || actionError}
           </div>
         ) : null}
@@ -302,7 +302,7 @@ export default function FavoritesPage(props: {
         {favoriteLoading ? (
           <Loading />
         ) : (
-          <div className="mt-3 text-sm text-zinc-600">当前页 {favoriteList.length} 条</div>
+          <div className="mt-3 text-sm text-ink-muted">当前页 {favoriteList.length} 条</div>
         )}
 
         {viewMode === "card" ? (
@@ -333,11 +333,11 @@ export default function FavoritesPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
-                  className="flex h-full flex-col overflow-hidden rounded-md border border-zinc-200 bg-white"
+                  className="flex h-full flex-col overflow-hidden rounded-md border border-line bg-panel"
                 >
                   <button
                     type="button"
-                    className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100"
+                    className="relative aspect-[3/4] w-full overflow-hidden bg-canvas"
                     onClick={() => aid && props.onOpenComic(aid)}
                     disabled={!aid}
                   >
@@ -346,27 +346,27 @@ export default function FavoritesPage(props: {
                   <div className="flex flex-1 flex-col gap-1 p-2">
                     <button
                       type="button"
-                      className="line-clamp-2 text-left text-sm font-medium text-zinc-900 hover:underline"
+                      className="line-clamp-2 text-left text-sm font-medium text-ink hover:underline"
                       onClick={() => aid && props.onOpenComic(aid)}
                       disabled={!aid}
                     >
                       {title}
                     </button>
-                    <div className="truncate text-xs text-zinc-600">
+                    <div className="truncate text-xs text-ink-muted">
                       {author ? `作者：${author}` : "作者：—"}
                     </div>
-                    <div className="truncate text-xs text-zinc-500">AID：{aid || "—"}</div>
+                    <div className="truncate text-xs text-ink-subtle">AID：{aid || "—"}</div>
                     <div className="mt-auto flex items-center gap-2">
                       <button
                         type="button"
-                        className="h-7 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-zinc-900 hover:bg-zinc-50"
+                        className="h-7 flex-1 rounded-md border border-line bg-panel text-xs text-ink hover:bg-subtle"
                         onClick={() => aid && openReaderFromAid(aid, progress)}
                         disabled={!aid || favoriteLoading}
                       >
                         {progress?.chapterId ? "继续阅读" : "阅读"}
                       </button>
                       <Button
-                        className="h-7 flex-1 rounded-md border border-zinc-200 bg-white text-xs text-red-600 hover:bg-zinc-50"
+                        className="h-7 flex-1 rounded-md border border-line bg-panel text-xs text-danger hover:bg-subtle"
                         onClick={() => aid && toggleFavorite(aid)}
                         disabled={!aid || favoriteLoading}
                         loading={!!toggleLoadingMap[aid]}
@@ -407,21 +407,21 @@ export default function FavoritesPage(props: {
               return (
                 <div
                   key={`${aid}-${idx}`}
-                  className="flex min-w-0 items-center gap-3 overflow-hidden rounded-md border border-zinc-200 bg-white px-3 py-2"
+                  className="flex min-w-0 items-center gap-3 overflow-hidden rounded-md border border-line bg-panel px-3 py-2"
                 >
-                  <div className="h-16 w-12 flex-none overflow-hidden rounded bg-zinc-100">
+                  <div className="h-16 w-12 flex-none overflow-hidden rounded bg-canvas">
                     <CoverImage src={cover} alt={title} className="h-full w-full object-cover" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <button
                       type="button"
-                      className="line-clamp-2 w-full text-left text-sm font-medium text-zinc-900 hover:underline"
+                      className="line-clamp-2 w-full text-left text-sm font-medium text-ink hover:underline"
                       onClick={() => aid && props.onOpenComic(aid)}
                       disabled={!aid}
                     >
                       {title}
                     </button>
-                    <div className="truncate text-xs text-zinc-600">
+                    <div className="truncate text-xs text-ink-muted">
                       {author ? `作者：${author} · ` : ""}
                       AID：{aid || "—"}
                     </div>
@@ -429,14 +429,14 @@ export default function FavoritesPage(props: {
                   <div className="flex flex-none items-center gap-2">
                     <button
                       type="button"
-                      className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-zinc-900 hover:bg-zinc-50"
+                      className="h-8 whitespace-nowrap rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
                       onClick={() => aid && openReaderFromAid(aid, progress)}
                       disabled={!aid || favoriteLoading}
                     >
                       {progress?.chapterId ? "继续阅读" : "阅读"}
                     </button>
                     <Button
-                      className="h-8 whitespace-nowrap rounded-md border border-zinc-200 bg-white px-2 text-sm text-red-600 hover:bg-zinc-50"
+                      className="h-8 whitespace-nowrap rounded-md border border-line bg-panel px-2 text-sm text-danger hover:bg-subtle"
                       onClick={() => aid && toggleFavorite(aid)}
                       disabled={!aid || favoriteLoading}
                       loading={!!toggleLoadingMap[aid]}
