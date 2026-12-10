@@ -488,6 +488,38 @@ test("single chapter uses 阅读 on detail and hides the chapter title in the re
   await expect(page.getByText(/第1话/)).toHaveCount(0);
 });
 
+test("reader uses valid offline pages when the chapter response is empty", async ({ page }) => {
+  await installTauriMock(page, {
+    chapterImages: { "1496233": [] },
+    offlineChapterImages: { "1496233": ["00001.jpg"] },
+  });
+  await page.goto("/#/reading/1496233/1496233");
+
+  await expect(page.getByAltText("p1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "重试章节" })).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const calls = (window as any).__mockInvokeCalls as Array<{ cmd: string; args: { chapter?: { images: string[] } } }>;
+    return calls.some(({ cmd, args }) =>
+      cmd === "api_read_offline_cache_upsert_chapter" && args.chapter?.images.length === 0,
+    );
+  })).toBe(false);
+});
+
+test("reader rejects empty offline data and can retry the chapter", async ({ page }) => {
+  await installTauriMock(page, {
+    chapterImages: { "1496233": [] },
+    offlineChapterImages: { "1496233": [] },
+  });
+  await page.goto("/#/reading/1496233/1496233");
+
+  await expect(page.getByRole("alert")).toContainText("未返回可用的图片列表");
+  await page.evaluate(() => (window as any).__mockSetChapterImages("1496233", ["00001.jpg"]));
+  await page.getByRole("button", { name: "重试章节" }).click();
+
+  await expect(page.getByAltText("p1")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("detail keeps work and chapter ids separate across reading navigation", async ({ page }) => {
   await installTauriMock(page, {
     latestItems: [{ id: "202", name: "ID Split Entry", author: "mock" }],

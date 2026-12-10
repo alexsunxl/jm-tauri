@@ -1,5 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 mod album_tags;
+mod api_domains;
 mod cover_cache;
 mod reader_network;
 
@@ -27,7 +28,10 @@ static LOG_LEVEL: OnceLock<LogLevel> = OnceLock::new();
 static APP_CONFIG: OnceLock<Mutex<AppConfig>> = OnceLock::new();
 static REGISTER_COOKIE_JAR: OnceLock<Arc<reqwest::cookie::Jar>> = OnceLock::new();
 static JM_API_BASES: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
-static JM_API_BASE_INDEX: AtomicUsize = AtomicUsize::new(0);
+static JM_API_BASE_CURRENT: Mutex<Option<String>> = Mutex::new(None);
+static READING_DOMAINS: OnceLock<Mutex<api_domains::ReadingDomains>> = OnceLock::new();
+static API_DOMAIN_CHECK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static API_DOMAIN_REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 // Android 应用内安装 APK 的 mini 插件句柄（UpdateApkPlugin，见 gen/android .../com/aa/jm/）
 #[cfg(target_os = "android")]
 static UPDATE_PLUGIN: OnceLock<tauri::plugin::PluginHandle<tauri::Wry>> = OnceLock::new();
@@ -919,7 +923,7 @@ fn stored_session_cookies() -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
+fn http_client_builder() -> Result<reqwest::ClientBuilder, String> {
     let mut builder = reqwest::Client::builder();
     if let Some(p) = current_socks_proxy() {
         if !p.trim().is_empty() {
@@ -927,7 +931,27 @@ fn http_client() -> Result<reqwest::Client, String> {
                 .proxy(reqwest::Proxy::all(&p).map_err(|e| format!("invalid proxy url: {e}"))?);
         }
     }
-    builder
+    Ok(builder)
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    http_client_builder()?
+        .build()
+        .map_err(|e| format!("create http client failed: {e}"))
+}
+
+fn api_domain_http_client() -> Result<reqwest::Client, String> {
+    http_client_builder()?
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("too many redirects");
+            }
+            if attempt.previous().first().and_then(|url| url.host_str()) != attempt.url().host_str()
+            {
+                return attempt.stop();
+            }
+            attempt.follow()
+        }))
         .build()
         .map_err(|e| format!("create http client failed: {e}"))
 }
@@ -2047,17 +2071,7 @@ fn load_api_base_list() -> Vec<String> {
 }
 
 fn api_bases_state() -> &'static Mutex<Vec<String>> {
-    JM_API_BASES.get_or_init(|| {
-        let list = load_api_base_list();
-        if let Ok(cfg) = config_state().lock() {
-            if let Some(sel) = &cfg.api_base_selected {
-                if let Some(idx) = list.iter().position(|b| b == sel) {
-                    JM_API_BASE_INDEX.store(idx, Ordering::Relaxed);
-                }
-            }
-        }
-        Mutex::new(list)
-    })
+    JM_API_BASES.get_or_init(|| Mutex::new(load_api_base_list()))
 }
 
 fn get_api_bases() -> Vec<String> {
@@ -2072,21 +2086,11 @@ fn set_api_bases(list: Vec<String>) {
         return;
     }
 
-    let selected = config_state()
-        .lock()
-        .ok()
-        .and_then(|c| c.api_base_selected.clone());
-    let prev = current_api_base();
-    let mut next_idx = 0usize;
-    if let Some(target) = selected.as_ref().or(prev.as_ref()) {
-        if let Some(pos) = list.iter().position(|b| b == target) {
-            next_idx = pos;
-        }
-    }
-
     if let Ok(mut bases) = api_bases_state().lock() {
+        if let Ok(mut state) = reading_domains().lock() {
+            state.retain(&list);
+        }
         *bases = list;
-        JM_API_BASE_INDEX.store(next_idx, Ordering::Relaxed);
     }
 }
 
@@ -2115,27 +2119,34 @@ fn update_api_domain_cache(list: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-fn api_base_candidates() -> Vec<(usize, String)> {
-    let bases = get_api_bases();
-    if bases.is_empty() {
-        return Vec::new();
+fn preferred_api_base() -> Option<String> {
+    config_state().lock().ok()?.api_base_selected.clone()
+}
+
+fn api_base_candidates() -> Vec<String> {
+    let mut bases = get_api_bases();
+    let preferred = preferred_api_base();
+    let last = JM_API_BASE_CURRENT
+        .lock()
+        .ok()
+        .and_then(|base| base.clone());
+    bases.sort_by_key(|base| {
+        (
+            preferred.as_ref() != Some(base),
+            last.as_ref() != Some(base),
+        )
+    });
+    bases
+}
+
+fn remember_api_base(base: &str) {
+    if let Ok(mut current) = JM_API_BASE_CURRENT.lock() {
+        *current = Some(base.to_owned());
     }
-    let start = JM_API_BASE_INDEX.load(Ordering::Relaxed) % bases.len();
-    let mut out = Vec::with_capacity(bases.len());
-    for (offset, _base) in bases.iter().enumerate() {
-        let idx = (start + offset) % bases.len();
-        out.push((idx, bases[idx].clone()));
-    }
-    out
 }
 
 fn current_api_base() -> Option<String> {
-    let bases = get_api_bases();
-    if bases.is_empty() {
-        return None;
-    }
-    let idx = JM_API_BASE_INDEX.load(Ordering::Relaxed) % bases.len();
-    let base = bases.get(idx).cloned();
+    let base = api_base_candidates().into_iter().next();
     if let Some(b) = &base {
         logl!("[tauri][api] current api base: {}", b);
     }
@@ -2169,25 +2180,96 @@ fn api_api_base_list() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn api_api_base_select(base: String) -> Result<String, String> {
-    let normalized =
-        normalize_api_base_root(&base).ok_or_else(|| "invalid api base".to_string())?;
-    let bases = get_api_bases();
-    let idx = bases
-        .iter()
-        .position(|b| b == &normalized)
-        .ok_or_else(|| format!("api base not found: {normalized}"))?;
-
-    {
-        let mut cfg = config_state()
-            .lock()
-            .map_err(|_| "config lock poisoned".to_string())?;
-        cfg.api_base_selected = Some(normalized.clone());
-        save_config_to_disk(&cfg)?;
-    }
-
-    JM_API_BASE_INDEX.store(idx, Ordering::Relaxed);
+fn api_api_base_select(
+    app: tauri::AppHandle,
+    base: Option<String>,
+) -> Result<Option<String>, String> {
+    let normalized = match base {
+        Some(base) => {
+            let normalized =
+                normalize_api_base_root(&base).ok_or_else(|| "invalid api base".to_string())?;
+            if !get_api_bases().contains(&normalized) {
+                return Err(format!("api base not found: {normalized}"));
+            }
+            Some(normalized)
+        }
+        None => None,
+    };
+    let mut cfg = config_state()
+        .lock()
+        .map_err(|_| "config lock poisoned".to_string())?;
+    let mut updated = cfg.clone();
+    updated.api_base_selected = normalized.clone();
+    save_config_to_disk(&updated)?;
+    *cfg = updated;
+    drop(cfg);
+    let _ = app.emit(api_domains::STATE_CHANGED, ());
     Ok(normalized)
+}
+
+fn reading_domains() -> &'static Mutex<api_domains::ReadingDomains> {
+    READING_DOMAINS.get_or_init(Mutex::default)
+}
+
+fn reading_domain_candidates(preferred: Option<&str>) -> Result<Vec<String>, String> {
+    let bases = get_api_bases();
+    let state = reading_domains()
+        .lock()
+        .map_err(|error| error.to_string())?;
+    Ok(state.candidates(bases, preferred, Instant::now()))
+}
+
+#[tauri::command]
+fn api_api_domain_state() -> Result<api_domains::SettingsState, String> {
+    let bases = get_api_bases();
+    let preferred = preferred_api_base();
+    let state = reading_domains()
+        .lock()
+        .map_err(|error| error.to_string())?;
+    Ok(state.settings(bases, preferred))
+}
+
+#[tauri::command]
+async fn api_api_domain_check(
+    app: tauri::AppHandle,
+    progress: tauri::ipc::Channel<api_domains::DomainCheck>,
+) -> Result<(), String> {
+    let _guard = API_DOMAIN_CHECK_LOCK.lock().await;
+    let client = api_domain_http_client()?;
+    let mut pending = get_api_bases().into_iter().flat_map(|base| {
+        [
+            (base.clone(), api_domains::CheckKind::Latest),
+            (base, api_domains::CheckKind::Reading),
+        ]
+    });
+    let mut tasks = tokio::task::JoinSet::new();
+    loop {
+        while tasks.len() < 3 {
+            let Some((base, kind)) = pending.next() else {
+                break;
+            };
+            let client = client.clone();
+            tasks.spawn(async move { api_domains::check_domain(&client, base, kind).await });
+        }
+        let Some(result) = tasks.join_next().await else {
+            break;
+        };
+        let check = result.map_err(|error| error.to_string())?;
+        let bases = api_bases_state()
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if !bases.contains(&check.base) {
+            continue;
+        }
+        reading_domains()
+            .lock()
+            .map_err(|error| error.to_string())?
+            .record_check(check.clone(), Instant::now());
+        drop(bases);
+        let _ = progress.send(check);
+    }
+    let _ = app.emit(api_domains::STATE_CHANGED, ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -2707,10 +2789,17 @@ async fn fetch_api_domain_list() -> Result<Vec<String>, String> {
     Err(last_err.unwrap_or_else(|| "api domain list unavailable".to_string()))
 }
 
-#[tauri::command]
-async fn api_api_domain_fetch() -> Result<Vec<String>, String> {
+async fn refresh_api_domains() -> Result<Vec<String>, String> {
+    let _guard = API_DOMAIN_REFRESH_LOCK.lock().await;
     let list = fetch_api_domain_list().await?;
     update_api_domain_cache(list.clone())?;
+    Ok(list)
+}
+
+#[tauri::command]
+async fn api_api_domain_fetch(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let list = refresh_api_domains().await?;
+    let _ = app.emit(api_domains::STATE_CHANGED, ());
     Ok(list)
 }
 
@@ -2806,6 +2895,181 @@ mod tests {
         );
     }
 
+    const TEST_CHAPTER_PATH: &str = "chapter/?comicName=&skip=&id=1496233";
+
+    fn encrypted_api_test_server(
+        responses: Vec<(&'static str, Option<serde_json::Value>)>,
+    ) -> (Vec<String>, std::thread::JoinHandle<()>) {
+        use cipher::{block_padding::Pkcs7, BlockEncryptMut};
+        use std::io::{BufRead, BufReader};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let candidates = (0..responses.len())
+            .map(|idx| format!("http://{address}/{idx}"))
+            .collect();
+        let worker = std::thread::spawn(move || {
+            for (idx, (path, payload)) in responses.into_iter().enumerate() {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(4)))
+                    .unwrap();
+                let mut lines = BufReader::new(&mut stream).lines().map(Result::unwrap);
+                assert_eq!(lines.next().unwrap(), format!("GET /{idx}/{path} HTTP/1.1"));
+                let timestamp = lines
+                    .take_while(|line| !line.is_empty())
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("tokenparam")
+                            .then(|| value.trim().split(',').next().unwrap().to_owned())
+                    })
+                    .unwrap();
+                let Some(payload) = payload else {
+                    write!(
+                        stream,
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                    continue;
+                };
+                let secret = std::env::var("JM_APP_DATA_SECRET")
+                    .unwrap_or_else(|_| JM_APP_DATA_SECRET_DEFAULT.into());
+                let key = md5_hex(&format!("{timestamp}{secret}"));
+                let mut data = payload.to_string().into_bytes();
+                let len = data.len();
+                data.resize(len + 16, 0);
+                let ciphertext = ecb::Encryptor::<Aes256>::new_from_slice(key.as_bytes())
+                    .unwrap()
+                    .encrypt_padded_mut::<Pkcs7>(&mut data, len)
+                    .unwrap();
+                let encrypted = base64::engine::general_purpose::STANDARD.encode(ciphertext);
+                let body = serde_json::json!({ "code": 200, "data": encrypted }).to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        (candidates, worker)
+    }
+
+    #[test]
+    fn chapter_continues_past_empty_images_and_a_failed_fallback() {
+        let valid = serde_json::json!({ "id": 1496233, "images": ["00001.jpg", "00002.jpg"] });
+        let (candidates, worker) = encrypted_api_test_server(vec![
+            (
+                TEST_CHAPTER_PATH,
+                Some(serde_json::json!({ "id": 1496233, "images": [] })),
+            ),
+            (TEST_CHAPTER_PATH, None),
+            (TEST_CHAPTER_PATH, Some(valid.clone())),
+        ]);
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let result = fetch_chapter("1496233", &HashMap::new(), &client, &candidates)
+                .await
+                .unwrap();
+            assert_eq!(result.base, candidates[2]);
+            assert_eq!(result.chapter, valid);
+            assert_eq!(result.failed_bases, candidates[..2]);
+        });
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn chapter_returns_an_error_when_all_domains_have_no_images() {
+        let (candidates, worker) = encrypted_api_test_server(vec![
+            (
+                TEST_CHAPTER_PATH,
+                Some(serde_json::json!({ "id": 1496233, "images": [] })),
+            ),
+            (
+                TEST_CHAPTER_PATH,
+                Some(serde_json::json!({ "id": 1496233 })),
+            ),
+        ]);
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let result = fetch_chapter("1496233", &HashMap::new(), &client, &candidates).await;
+            assert!(result.unwrap_err().contains("未返回可用的图片列表"));
+        });
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn domain_check_reports_empty_images_separately_from_a_valid_latest_response() {
+        use api_domains::CheckKind;
+
+        let (bases, worker) = encrypted_api_test_server(vec![
+            (
+                "latest/?page=0",
+                Some(serde_json::json!({ "list": [{ "id": 1496233 }] })),
+            ),
+            (
+                TEST_CHAPTER_PATH,
+                Some(serde_json::json!({ "id": 1496233, "images": [] })),
+            ),
+        ]);
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let latest =
+                api_domains::check_domain(&client, bases[0].clone(), CheckKind::Latest).await;
+            let reading =
+                api_domains::check_domain(&client, bases[1].clone(), CheckKind::Reading).await;
+            assert_eq!(serde_json::to_value(latest).unwrap()["status"], "ok");
+            let reading = serde_json::to_value(reading).unwrap();
+            assert_eq!(reading["status"], "emptyImages");
+            assert_eq!(reading["httpStatus"], 200);
+        });
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn scramble_id_falls_back_after_redirect_and_incomplete_template() {
+        use std::io::{BufRead, BufReader};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let candidates: Vec<_> = (0..3)
+            .map(|index| format!("http://{address}/{index}"))
+            .collect();
+        let worker = std::thread::spawn(move || {
+            let responses = [
+                ("302 Found", ""),
+                ("200 OK", "<html>missing chapter template</html>"),
+                ("200 OK", "<script>var scramble_id = 268850;</script>"),
+            ];
+            for (index, (status, body)) in responses.into_iter().enumerate() {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(4)))
+                    .unwrap();
+                let mut request = BufReader::new(&mut stream).lines().map(Result::unwrap);
+                assert_eq!(
+                    request.next().unwrap(),
+                    format!("GET /{index}/chapter_view_template/?id=1496233&mode=vertical&page=0&app_img_shunt=NaN HTTP/1.1")
+                );
+                request.take_while(|line| !line.is_empty()).for_each(drop);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            assert_eq!(
+                fetch_chapter_scramble_id("1496233", &client, &candidates).await,
+                Ok(SCRAMBLE_268850)
+            );
+        });
+        worker.join().unwrap();
+    }
+
     #[test]
     fn search_cancellation_is_scoped_and_works_before_the_request_starts() {
         tauri::async_runtime::block_on(async {
@@ -2890,7 +3154,7 @@ async fn api_get_encrypted(
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let url = format!(
             "{}/{}/?page={}",
             base.trim_end_matches('/'),
@@ -2978,7 +3242,7 @@ async fn api_get_encrypted(
             .as_str()
             .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
         let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         return serde_json::from_str(&decrypted)
             .map_err(|e| format!("parse decrypted json failed: {e}"));
     }
@@ -3025,7 +3289,7 @@ async fn api_get_encrypted_with_query(
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let mut url = format!(
             "{}/{}",
             base.trim_end_matches('/'),
@@ -3137,7 +3401,7 @@ async fn api_get_encrypted_with_query(
             .as_str()
             .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
         let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         return serde_json::from_str(&decrypted)
             .map_err(|e| format!("parse decrypted json failed: {e}"));
     }
@@ -3164,7 +3428,7 @@ async fn api_post_encrypted(
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let url = format!(
             "{}/{}",
             base.trim_end_matches('/'),
@@ -3257,7 +3521,7 @@ async fn api_post_encrypted(
             .as_str()
             .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
         let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         return serde_json::from_str(&decrypted)
             .map_err(|e| format!("parse decrypted json failed: {e}"));
     }
@@ -3281,7 +3545,7 @@ async fn login(username: String, password: String) -> Result<LoginResult, String
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let url = format!("{}/login", base.trim_end_matches('/'));
 
         let resp = match client
@@ -3373,7 +3637,7 @@ async fn login(username: String, password: String) -> Result<LoginResult, String
         let user: ApiUserInfo =
             serde_json::from_str(&decrypted).map_err(|e| format!("parse user data failed: {e}"))?;
 
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         if let Ok(mut cfg) = config_state().lock() {
             cfg.session_cookies = cookies.clone();
             if let Err(e) = save_config_to_disk(&cfg) {
@@ -3936,7 +4200,7 @@ async fn search_remote(
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let mut url = format!(
             "{}/search/?search_query={}&o={}",
             base.trim_end_matches('/'),
@@ -4030,7 +4294,7 @@ async fn search_remote(
             .as_str()
             .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
         let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         return serde_json::from_str(&decrypted)
             .map_err(|e| format!("parse decrypted json failed: {e}"));
     }
@@ -4057,7 +4321,7 @@ async fn api_album(
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let url = format!("{}/album/?comicName=&id={}", base.trim_end_matches('/'), id);
 
         let resp = match client
@@ -4140,7 +4404,7 @@ async fn api_album(
             .as_str()
             .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
         let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         let album: serde_json::Value = serde_json::from_str(&decrypted)
             .map_err(|e| format!("parse decrypted json failed: {e}"))?;
         if let Some(series) = album.get("series").and_then(|v| v.as_array()) {
@@ -4177,116 +4441,88 @@ async fn api_album(
 
 #[tauri::command]
 async fn api_chapter(
+    app: tauri::AppHandle,
     id: String,
     cookies: HashMap<String, String>,
 ) -> Result<serde_json::Value, String> {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| format!("system time error: {e}"))?
-        .as_secs() as i64;
+    load_chapter(&id, &cookies, Some(&app)).await
+}
 
-    let token_secret =
-        std::env::var("JM_APP_TOKEN_SECRET").unwrap_or_else(|_| JM_APP_TOKEN_SECRET_DEFAULT.into());
-    let token = md5_hex(&format!("{ts}{token_secret}"));
-    let tokenparam = format!("{ts},{JM_HEADER_VER}");
-
-    let client = http_client()?;
-    let candidates = api_base_candidates();
-    let mut last_err = None;
-
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
-        let url = format!(
-            "{}/chapter/?comicName=&skip=&id={}",
-            base.trim_end_matches('/'),
-            id
+async fn load_chapter(
+    id: &str,
+    cookies: &HashMap<String, String>,
+    app: Option<&tauri::AppHandle>,
+) -> Result<serde_json::Value, String> {
+    let client = api_domain_http_client()?;
+    let preferred = preferred_api_base();
+    let candidates = reading_domain_candidates(preferred.as_deref())?;
+    let result = fetch_chapter(id, cookies, &client, &candidates).await?;
+    let route = app.map(|_| api_domains::ReadingRoute {
+        fallback_from: preferred
+            .filter(|base| base != &result.base)
+            .or_else(|| result.failed_bases.first().cloned()),
+        base: result.base.clone(),
+    });
+    let changed = reading_domains()
+        .lock()
+        .map_err(|error| error.to_string())?
+        .confirm_reading(
+            id,
+            &result.base,
+            &result.failed_bases,
+            route,
+            Instant::now(),
         );
-
-        let resp = match client
-            .get(&url)
-            .header("tokenparam", tokenparam.clone())
-            .header("token", token.clone())
-            .header(
-                "user-agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
-            )
-            .header("accept-encoding", "identity")
-            .header("version", JM_APP_VERSION)
-            .header(reqwest::header::COOKIE, cookie_header(&cookies))
-            .send()
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                let msg = format!("request failed: {e}");
-                last_err = Some(msg.clone());
-                if should_retry_error(&e) && pos + 1 < candidates.len() {
-                    logl!("[tauri][chapter] retry base={} err={:?}", base, msg);
-                    continue;
-                }
-                return Err(msg);
-            }
-        };
-
-        let status = resp.status();
-        if !status.is_success() && should_retry_status(status) && pos + 1 < candidates.len() {
-            let msg = format!("http status {status}");
-            last_err = Some(msg.clone());
-            logl!("[tauri][chapter] retry base={} status={}", base, status);
-            continue;
-        }
-
-        let body_bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| format!("failed reading response body: {e}"))?;
-
-        let body_preview = String::from_utf8_lossy(&body_bytes)
-            .chars()
-            .take(300)
-            .collect::<String>();
-        if should_retry_body(&body_preview) && pos + 1 < candidates.len() {
-            let msg = "body indicates invalid domain".to_string();
-            last_err = Some(msg.clone());
-            logl!("[tauri][chapter] retry base={} body_hint", base);
-            continue;
-        }
-
-        let env: ApiEnvelope = serde_json::from_slice(&body_bytes).map_err(|e| {
-            format!(
-                "invalid json response: status={status}, err={e}, body_preview={:?}",
-                body_preview
-            )
-        })?;
-
-        if env.code != 200 {
-            let msg = if !env.error_msg.is_empty() {
-                env.error_msg
-            } else if !env.message.is_empty() {
-                env.message
-            } else {
-                format!("request failed, code={}, http_status={}", env.code, status)
-            };
-            logl!(
-                "[tauri][chapter] error http_status={} api_code={} base={:?} msg={:?}",
-                status,
-                env.code,
-                base,
-                msg
-            );
-            return Err(api_error(status, env.code, msg));
-        }
-
-        let encrypted = env
-            .data
-            .as_str()
-            .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
-        let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
-        return serde_json::from_str(&decrypted)
-            .map_err(|e| format!("parse decrypted json failed: {e}"));
+    if let Some(app) = app.filter(|_| changed) {
+        let _ = app.emit(api_domains::STATE_CHANGED, ());
     }
+    Ok(result.chapter)
+}
 
-    Err(last_err.unwrap_or_else(|| "request failed".to_string()))
+#[derive(Debug)]
+struct ChapterResponse {
+    base: String,
+    chapter: serde_json::Value,
+    failed_bases: Vec<String>,
+}
+
+async fn fetch_chapter(
+    id: &str,
+    cookies: &HashMap<String, String>,
+    client: &reqwest::Client,
+    candidates: &[String],
+) -> Result<ChapterResponse, String> {
+    let mut last_error = None;
+    let mut failed_bases = Vec::new();
+    for base in candidates {
+        match api_domains::request_chapter(client, base, id, cookies).await {
+            Ok((chapter, _)) => {
+                return Ok(ChapterResponse {
+                    base: base.clone(),
+                    chapter,
+                    failed_bases,
+                });
+            }
+            Err(error) => {
+                use api_domains::CheckStatus;
+                logl!(
+                    "[tauri][chapter] id={} base={} result={:?} http_status={:?}",
+                    id,
+                    base,
+                    error.status,
+                    error.http_status
+                );
+                if error.status == CheckStatus::Session {
+                    return Err(error.message);
+                }
+                if error.status != CheckStatus::Api {
+                    failed_bases.push(base.clone());
+                }
+                last_error = Some(error.message);
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "没有可用的 API 域名".to_string()))
 }
 
 #[tauri::command]
@@ -4295,7 +4531,7 @@ async fn api_comic_page_count(
     chapter_id: String,
     cookies: HashMap<String, String>,
 ) -> Result<Option<u64>, String> {
-    let chapter = api_chapter(chapter_id, cookies).await?;
+    let chapter = load_chapter(&chapter_id, &cookies, None).await?;
     let Some(page_count) = chapter_page_count(&chapter) else {
         return Ok(None);
     };
@@ -4367,6 +4603,17 @@ fn parse_scramble_id(text: &str) -> Option<i64> {
 
 #[tauri::command]
 async fn api_chapter_scramble_id(id: String) -> Result<i64, String> {
+    let client = api_domain_http_client()?;
+    let preferred = preferred_api_base();
+    let candidates = reading_domain_candidates(preferred.as_deref())?;
+    fetch_chapter_scramble_id(&id, &client, &candidates).await
+}
+
+async fn fetch_chapter_scramble_id(
+    id: &str,
+    client: &reqwest::Client,
+    candidates: &[String],
+) -> Result<i64, String> {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| format!("system time error: {e}"))?
@@ -4377,19 +4624,19 @@ async fn api_chapter_scramble_id(id: String) -> Result<i64, String> {
     let token = md5_hex(&format!("{ts}{token_secret}"));
     let tokenparam = format!("{ts},{JM_HEADER_VER}");
 
-    let client = http_client()?;
-    let candidates = api_base_candidates();
-    let mut last_err = None;
+    let mut last_error = None;
+    let mut incomplete_template = false;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for base in candidates {
         let url = format!(
             "{}/chapter_view_template/?id={}&mode=vertical&page=0&app_img_shunt=NaN",
             base.trim_end_matches('/'),
-            id
+            urlencoding::encode(id)
         );
 
         let resp = match client
             .get(&url)
+            .timeout(api_domains::REQUEST_TIMEOUT)
             .header("tokenparam", tokenparam.clone())
             .header("token", token.clone())
             .header(
@@ -4400,58 +4647,43 @@ async fn api_chapter_scramble_id(id: String) -> Result<i64, String> {
             .send()
             .await
         {
-            Ok(r) => r,
-            Err(e) => {
-                let msg = format!("request failed: {e}");
-                last_err = Some(msg.clone());
-                if should_retry_error(&e) && pos + 1 < candidates.len() {
-                    logl!("[tauri][chapter_scramble] retry base={} err={:?}", base, msg);
-                    continue;
-                }
-                return Err(msg);
+            Ok(response) => response,
+            Err(error) => {
+                let message = format!("request failed: {error}");
+                logl!("[tauri][chapter_scramble] base={} err={:?}", base, message);
+                last_error = Some(message);
+                continue;
             }
         };
 
         let status = resp.status();
-        if !status.is_success() && should_retry_status(status) && pos + 1 < candidates.len() {
-            let msg = format!("http status {status}");
-            last_err = Some(msg.clone());
-            logl!(
-                "[tauri][chapter_scramble] retry base={} status={}",
-                base,
-                status
-            );
+        if !status.is_success() {
+            logl!("[tauri][chapter_scramble] base={} status={}", base, status);
+            last_error = Some(format!("http status {status}"));
             continue;
         }
 
-        let text = resp
-            .text()
-            .await
-            .map_err(|e| format!("failed reading response text: {e}"))?;
-
-        if !status.is_success() {
-            return Err(format!(
-                "http error: {}, body_preview={:?}",
-                status,
-                &text.chars().take(200).collect::<String>()
-            ));
+        match resp.text().await {
+            Ok(text) => {
+                if let Some(value) = parse_scramble_id(&text) {
+                    return Ok(value);
+                }
+                logl!(
+                    "[tauri][chapter_scramble] missing scramble_id base={}",
+                    base
+                );
+                incomplete_template = true;
+            }
+            Err(error) => {
+                last_error = Some(format!("failed reading response text: {error}"));
+            }
         }
-
-        if let Some(v) = parse_scramble_id(&text) {
-            JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
-            return Ok(v);
-        }
-
-        logl!(
-            "[tauri][chapter_scramble] failed parse scramble_id base={:?} body_preview={:?}",
-            base,
-            text.chars().take(300).collect::<String>()
-        );
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
-        return Ok(SCRAMBLE_220980);
     }
 
-    Err(last_err.unwrap_or_else(|| "request failed".to_string()))
+    if incomplete_template {
+        return Ok(SCRAMBLE_220980);
+    }
+    Err(last_error.unwrap_or_else(|| "没有可用的 API 域名".to_string()))
 }
 
 fn get_segmentation_num(eps_id: i64, scramble_id: i64, picture_name: &str) -> i64 {
@@ -5192,7 +5424,7 @@ async fn api_favorites(
     let candidates = api_base_candidates();
     let mut last_err = None;
 
-    for (pos, (idx, base)) in candidates.iter().enumerate() {
+    for (pos, base) in candidates.iter().enumerate() {
         let url = format!(
             "{}/favorite/?page={}&folder_id={}&o={}",
             base.trim_end_matches('/'),
@@ -5281,7 +5513,7 @@ async fn api_favorites(
             .as_str()
             .ok_or_else(|| format!("unexpected data type: {}", env.data))?;
         let decrypted = decode_resp_data(encrypted, ts)?;
-        JM_API_BASE_INDEX.store(*idx, Ordering::Relaxed);
+        remember_api_base(base);
         return serde_json::from_str(&decrypted)
             .map_err(|e| format!("parse decrypted json failed: {e}"));
     }
@@ -5478,15 +5710,12 @@ pub fn run() {
                 });
                 std::thread::sleep(Duration::from_secs(600));
             });
-            tauri::async_runtime::spawn(async {
-                match fetch_api_domain_list().await {
+            let domain_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                match refresh_api_domains().await {
                     Ok(list) => {
-                        let count = list.len();
-                        if let Err(e) = update_api_domain_cache(list) {
-                            logl!("[tauri][api] update api domain cache failed: {e}");
-                        } else {
-                            logl!("[tauri][api] api domain cache updated: {count}");
-                        }
+                        logl!("[tauri][api] api domain cache updated: {}", list.len());
+                        let _ = domain_handle.emit(api_domains::STATE_CHANGED, ());
                     }
                     Err(e) => {
                         logl!("[tauri][api] fetch api domain list failed: {e}");
@@ -5538,6 +5767,8 @@ pub fn run() {
             api_api_base_list,
             api_api_base_select,
             api_api_base_latency,
+            api_api_domain_state,
+            api_api_domain_check,
             api_api_domain_fetch,
             api_category_search,
             api_cover_cache,

@@ -32,6 +32,14 @@ type MockAlbumChapter = {
   images?: string[];
 };
 
+type MockDomainCheck = {
+  base: string;
+  kind: "latest" | "reading";
+  status: "ok" | "emptyImages" | "timeout";
+  ms: number;
+  httpStatus: number | null;
+};
+
 type MockOptions = {
   favorites?: MockFavorite[];
   searchItems?: MockSearchItem[];
@@ -44,6 +52,7 @@ type MockOptions = {
   albumSeries?: MockAlbumChapter[];
   albumTotalPhotos?: number | string;
   chapterImages?: Record<string, string[]>;
+  offlineChapterImages?: Record<string, string[]>;
   cachedComicPageCounts?: Record<string, number>;
   comicPageCountDelayMs?: number;
   followAids?: string[];
@@ -65,6 +74,7 @@ type MockOptions = {
     compareMode?: string | null;
   };
   updateDownloadPath?: string;
+  domainChecks?: MockDomainCheck[];
   scanDelayMs?: number;
   latestDelayMs?: number;
   continuousReading?: boolean;
@@ -190,6 +200,9 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
       ]),
     );
     (window as any).__mockReleaseChapterImages = (id: string) => readerImageReleases.get(id)?.();
+    (window as any).__mockSetChapterImages = (id: string, images: string[]) => {
+      chapterImages[id] = images;
+    };
     (window as any).isTauri = true;
 
     (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
@@ -238,6 +251,16 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           payload,
         });
       }
+    };
+
+    const domainBases = ["https://a.example.com", "https://b.example.com"];
+    const domainChecks: Array<MockDomainCheck & { checkedAt: number }> = [];
+    let lastReading: { base: string; fallbackFrom: string | null } | null = null;
+    let finishDomainChecks: (() => void) | undefined;
+    (window as any).__mockFinishDomainChecks = () => finishDomainChecks?.();
+    (window as any).__mockReadingDomain = (base: string, fallbackFrom: string | null) => {
+      lastReading = { base, fallbackFrom };
+      emitEvent("api-domain-state-changed", null);
     };
 
     const invoke = async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => {
@@ -424,7 +447,40 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           return "https://a.example.com";
         }
         case "api_api_base_list": {
-          return ["https://a.example.com", "https://b.example.com"];
+          return domainBases;
+        }
+        case "api_api_domain_state": {
+          return {
+            bases: domainBases,
+            preferred: localStorage.getItem("jm_mock_preferred_domain"),
+            lastReading,
+            checks: [...domainChecks],
+          };
+        }
+        case "api_api_base_select": {
+          const preferred = typeof args?.base === "string" ? args.base : null;
+          if (preferred) {
+            localStorage.setItem("jm_mock_preferred_domain", preferred);
+          } else {
+            localStorage.removeItem("jm_mock_preferred_domain");
+          }
+          emitEvent("api-domain-state-changed", null);
+          return preferred;
+        }
+        case "api_api_domain_check": {
+          const checks = payload.domainChecks ?? [];
+          for (const [index, check] of checks.entries()) {
+            if (index === 2) await new Promise<void>((resolve) => { finishDomainChecks = resolve; });
+            const report = { ...check, checkedAt: Date.now() };
+            domainChecks.push(report);
+            (args?.progress as { onmessage: (value: typeof report) => void } | undefined)?.onmessage(report);
+          }
+          emitEvent("api-domain-state-changed", null);
+          return null;
+        }
+        case "api_api_domain_fetch": {
+          emitEvent("api-domain-state-changed", null);
+          return domainBases;
         }
         case "api_read_cache_stats": {
           return {
@@ -494,6 +550,15 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
         case "api_chapter_scramble_id": {
           return 220980;
         }
+        case "api_read_offline_cache_get": {
+          const chapters = Object.entries(payload.offlineChapterImages ?? {}).map(([id, images]) =>
+            [id, { chapter: { id, images }, scrambleId: 220980 }],
+          );
+          return { aid: String(args?.aid), chapters: Object.fromEntries(chapters) };
+        }
+        case "api_read_offline_cache_upsert_chapter": {
+          return null;
+        }
         case "api_segmentation_nums": {
           const pictureNames = Array.isArray(args?.pictureNames) ? args.pictureNames : [];
           return pictureNames.map(() => 0);
@@ -552,8 +617,6 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
         case "api_read_cache_refresh":
         case "api_read_cache_cleanup":
         case "api_config_set_socks_proxy":
-        case "api_api_domain_fetch":
-        case "api_api_base_select":
         case "api_api_base_latency":
         case "api_read_progress_export":
         case "api_read_progress_import":

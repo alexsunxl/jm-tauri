@@ -486,7 +486,7 @@ type Chapter = {
 };
 
 type OfflineChapterMeta = {
-  chapter?: unknown | null;
+  chapter?: Chapter | null;
   scrambleId?: number | null;
   segmentNums?: number[];
   updatedAt?: number;
@@ -498,6 +498,12 @@ type OfflineCacheMeta = {
   chapters?: Record<string, OfflineChapterMeta>;
   updatedAt?: number;
 };
+
+function chapterImagePaths(chapter: Chapter | null): string[] {
+  return Array.isArray(chapter?.images)
+    ? chapter.images.filter((path) => typeof path === "string" && path.trim().length > 0)
+    : [];
+}
 
 type ChapterMeta = {
   chapterId: string;
@@ -937,18 +943,17 @@ function useChapterLoad(params: {
   aid: string;
   chapterId: string;
   cookies: Session["cookies"];
-  showToast: (payload: { ok: boolean; text: string }) => void;
 }) {
   const [chapter, setChapter] = useState<Chapter | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [scrambleId, setScrambleId] = useState<number | null>(null);
   const [scrambleError, setScrambleError] = useState<string>("");
   const [segmentNums, setSegmentNums] = useState<number[] | null>(null);
   const chapterLoadToken = useRef(0);
 
   const images = useMemo<ReadImage[]>(() => {
-    const list = Array.isArray(chapter?.images) ? chapter!.images! : [];
-    const sorted = [...list].sort((a, b) => {
+    const sorted = chapterImagePaths(chapter).sort((a, b) => {
       const na = numKey(a);
       const nb = numKey(b);
       if (na == null && nb == null) return a.localeCompare(b);
@@ -968,10 +973,11 @@ function useChapterLoad(params: {
   const loadChapter = useCallback(async () => {
     const token = ++chapterLoadToken.current;
     setLoading(true);
+    setLoadError("");
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const [raw, scramble] = await Promise.all([
-        invoke<unknown>("api_chapter", {
+        invoke<Chapter>("api_chapter", {
           id: params.chapterId,
           cookies: params.cookies,
         }),
@@ -982,7 +988,10 @@ function useChapterLoad(params: {
         }),
       ]);
       if (token !== chapterLoadToken.current) return;
-      setChapter(raw as Chapter);
+      if (chapterImagePaths(raw).length === 0) {
+        throw new Error("章节接口未返回可用的图片列表");
+      }
+      setChapter(raw);
       setScrambleId(scramble);
       setSegmentNums(null);
       void invoke("api_read_offline_cache_upsert_chapter", {
@@ -994,7 +1003,6 @@ function useChapterLoad(params: {
       }).catch(() => {
         // ignore offline metadata write failures
       });
-
     } catch (e) {
       if (token !== chapterLoadToken.current) return;
       try {
@@ -1002,9 +1010,10 @@ function useChapterLoad(params: {
         const cached = await invoke<OfflineCacheMeta | null>("api_read_offline_cache_get", {
           aid: params.aid,
         });
+        if (token !== chapterLoadToken.current) return;
         const cachedChapter = cached?.chapters?.[params.chapterId];
-        if (cachedChapter?.chapter) {
-          setChapter(cachedChapter.chapter as Chapter);
+        if (cachedChapter?.chapter && chapterImagePaths(cachedChapter.chapter).length > 0) {
+          setChapter(cachedChapter.chapter);
           setScrambleId(cachedChapter.scrambleId ?? 220980);
           setSegmentNums(cachedChapter.segmentNums?.length ? cachedChapter.segmentNums : null);
           return;
@@ -1012,15 +1021,16 @@ function useChapterLoad(params: {
       } catch {
         // fall through to the original error
       }
+      if (token !== chapterLoadToken.current) return;
       const msg = e instanceof Error ? e.message : String(e);
-      params.showToast({ ok: false, text: `章节加载失败：${msg}` });
+      setLoadError(msg || "无法读取章节");
       setChapter(null);
       setScrambleId(null);
       setSegmentNums(null);
     } finally {
       if (token === chapterLoadToken.current) setLoading(false);
     }
-  }, [params.aid, params.chapterId, params.cookies, params.showToast]);
+  }, [params.aid, params.chapterId, params.cookies]);
 
   useEffect(() => {
     setChapter(null);
@@ -1069,7 +1079,7 @@ function useChapterLoad(params: {
     };
   }, [chapter, images, params.aid, params.chapterId, scrambleId, segmentNums]);
 
-  return { chapter, images, loading, scrambleId, scrambleError, segmentNums, loadChapter };
+  return { images, loading, loadError, scrambleId, scrambleError, segmentNums, loadChapter };
 }
 
 function useReadingWindow(params: {
@@ -1276,7 +1286,6 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
   showBoundary: boolean;
   maxConcurrencyRef: Ref<number>;
   loadGovernor: ReaderLoadGovernor;
-  showToast: (payload: { ok: boolean; text: string }) => void;
   onActivity: (activity: ReadingSegmentActivity) => void;
   onPreloadReady: (chapterId: string) => void;
   onRegisterReload: (chapterId: string, reload: (() => Promise<void>) | null) => void;
@@ -1306,12 +1315,11 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
     }),
     [chapterId, chapterTitle, props.chapterItem.name, props.chapterItem.sort],
   );
-  const { chapter, images, loading, scrambleId, scrambleError, segmentNums, loadChapter } =
+  const { images, loading, loadError, scrambleId, scrambleError, segmentNums, loadChapter } =
     useChapterLoad({
       aid: props.aid,
       chapterId,
       cookies: props.session.cookies,
-      showToast: props.showToast,
     });
   const { loadInfoStats, errorCount } = useLoadInfoStats(processed, inflightCount, segmentNums);
 
@@ -1442,13 +1450,20 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
         </div>
       ) : null}
 
-      {!loading && chapter && images.length === 0 ? (
-        <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
-          没有图片数据（chapter.images 为空）
+      {!loading && loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-panel p-3 text-sm text-danger shadow-sm">
+          <span role="alert">章节加载失败：{loadError}</span>
+          <button
+            type="button"
+            className="rounded-md border border-danger-line px-2 py-1 hover:bg-danger-soft"
+            onClick={() => void loadChapter()}
+          >
+            重试章节
+          </button>
         </div>
       ) : null}
 
-      {props.active && !loading && chapter && images.length ? (
+      {props.active && !loading && images.length > 0 ? (
         <ReadingLoadInfo
           imagesLength={images.length}
           imgBase={getImgBase()}
@@ -1997,7 +2012,6 @@ export default function ReadingPage(props: {
               showBoundary={continuousReading && hasMultipleChapters}
               maxConcurrencyRef={maxConcurrencyRef}
               loadGovernor={loadGovernor}
-              showToast={showToast}
               onActivity={handleSegmentActivity}
               onPreloadReady={handlePreloadReady}
               onRegisterReload={handleRegisterReload}
