@@ -48,6 +48,7 @@ type MockOptions = {
   latestItems?: MockLatestItem[];
   promoteBlocks?: unknown[];
   albumId?: string;
+  albumTitle?: string;
   albumSeriesId?: string;
   albumSeries?: MockAlbumChapter[];
   albumTotalPhotos?: number | string;
@@ -79,6 +80,7 @@ type MockOptions = {
   latestDelayMs?: number;
   continuousReading?: boolean;
   blockedReaderChapters?: string[];
+  blockedDetailRequests?: Array<"api_album" | "api_favorite_toggle" | "api_local_favorite_toggle">;
   readerImageDelayMs?: number;
   readerNetworkBytesPerSecond?: number;
   readerImageTransfers?: Record<string, { bytesPerSecond: number; totalBytes?: number }>;
@@ -98,6 +100,7 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
     const favorites = Array.isArray(payload.favorites) ? payload.favorites : [];
     const searchItems = Array.isArray(payload.searchItems) ? payload.searchItems : [];
     const onlineFavoriteTags = new Set(payload.onlineFavoriteTags ?? []);
+    const onlineFavoriteAlbums = new Set<string>();
     let failOnlineTagUpdate = payload.failFirstOnlineTagUpdate === true;
     const latestItems = Array.isArray(payload.latestItems) ? payload.latestItems : [];
     const promoteBlocks = Array.isArray(payload.promoteBlocks) ? payload.promoteBlocks : [];
@@ -200,6 +203,11 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
       ]),
     );
     (window as any).__mockReleaseChapterImages = (id: string) => readerImageReleases.get(id)?.();
+    const detailReleases = new Map<string, () => void>();
+    const detailGates = new Map<string, Promise<void>>((payload.blockedDetailRequests ?? []).map((cmd) => [
+      cmd, new Promise<void>((resolve) => detailReleases.set(cmd, resolve)),
+    ]));
+    (window as any).__mockReleaseDetailRequest = (cmd: string) => detailReleases.get(cmd)?.();
     (window as any).__mockSetChapterImages = (id: string, images: string[]) => {
       chapterImages[id] = images;
     };
@@ -265,6 +273,8 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
 
     const invoke = async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => {
       (window as any).__mockInvokeCalls.push({ cmd, args: args ?? {} });
+      const detailGate = detailGates.get(cmd);
+      if (detailGate) await detailGate;
       switch (cmd) {
         case "login": {
           const username = typeof args?.username === "string" ? args.username.trim() : "";
@@ -512,9 +522,10 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           return {
             id: albumId,
             series_id: seriesId,
-            name: `AID ${albumId}`,
+            name: payload.albumTitle ?? `AID ${albumId}`,
             total_photos: payload.albumTotalPhotos,
             author: "mock",
+            is_favorite: onlineFavoriteAlbums.has(seriesId),
             tags: Object.prototype.hasOwnProperty.call((window as any).__mockAlbumTags, aid)
               ? (window as any).__mockAlbumTags[aid] : [],
             series,
@@ -598,7 +609,12 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           }
         }
         case "api_local_favorite_has": {
-          return false;
+          return favorites.some((item) => item.aid === String(args?.aid));
+        }
+        case "api_favorite_toggle": {
+          const aid = String(args?.aid);
+          if (!onlineFavoriteAlbums.delete(aid)) onlineFavoriteAlbums.add(aid);
+          return null;
         }
         case "api_read_progress_list": {
           return Object.entries(readProgress).map(([aid, value]) => ({
@@ -611,6 +627,7 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
         case "api_read_progress_upsert":
         case "api_read_progress_clear":
         case "api_read_cancel":
+        case "api_read_offline_cache_upsert_album":
         case "api_session_clear":
         case "app_update_open":
         case "app_set_appearance":

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import useSWR from "swr";
-import { ArrowLeft, BookOpen, Bookmark, Download, Loader2, Star } from "lucide-react";
+import { ArrowLeft, BookOpen, Bookmark, Download, Heart, Loader2, Star } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
@@ -253,6 +254,35 @@ function numKey(s: string): number | null {
 function pictureNameFromPath(p: string): string {
   const base = p.split("/").pop() ?? p;
   return base.split(".")[0] ?? "";
+}
+
+function DetailHeaderAction({ icon: Icon, label, busy, disabled, pressed, onClick, title }: {
+  icon: LucideIcon;
+  label: string;
+  busy: boolean;
+  disabled?: boolean;
+  pressed?: boolean;
+  onClick: () => void;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="flex h-12 min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-md border border-line bg-panel px-1 text-xs font-medium leading-none text-ink hover:bg-subtle disabled:opacity-60 aria-pressed:border-line-strong aria-pressed:bg-pressed aria-pressed:text-ink-strong sm:h-11 sm:flex-row sm:gap-2 sm:text-sm"
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      aria-pressed={pressed}
+      onClick={onClick}
+      title={title}
+    >
+      {busy ? (
+        <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+      ) : (
+        <Icon className={`h-4 w-4 shrink-0 ${pressed ? "fill-current" : ""}`} aria-hidden="true" />
+      )}
+      <span>{label}</span>
+    </button>
+  );
 }
 
 export default function ComicDetailPage(props: {
@@ -724,74 +754,69 @@ export default function ComicDetailPage(props: {
   return (
     <div className="safe-area-top min-h-screen bg-canvas p-4 text-ink sm:p-6">
       <div className="mx-auto flex w-full min-w-0 max-w-[900px] flex-col gap-4">
-        <div className="flex flex-col gap-3 rounded-lg border border-line bg-panel px-4 py-3 shadow-sm md:flex-row md:items-center md:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <div className="break-words text-base font-semibold text-ink">
-                {title}
+        <header className="space-y-3 rounded-lg border border-line bg-panel px-3 py-3 shadow-sm sm:px-4">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+            <button
+              type="button"
+              aria-label="返回"
+              title="返回"
+              className="grid h-11 w-11 place-items-center rounded-md border border-line bg-panel text-ink-secondary hover:bg-subtle"
+              onClick={props.onBack}
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex min-h-11 items-center">
+                <h1 className="line-clamp-2 min-w-0 break-words text-base font-semibold leading-[1.375rem] text-ink" title={title}>
+                  {title}
+                </h1>
               </div>
-              {usingOfflineAlbum ? (
-                <span className="rounded border border-warning-line bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
-                  离线缓存
-                </span>
-              ) : null}
-            </div>
-            <div className="break-words text-sm text-ink-muted">
-              {authorText ? `作者：${authorText}` : null}
+              <div className="flex min-h-5 min-w-0 items-center gap-2">
+                {authorText ? (
+                  <span className="min-w-0 truncate text-xs text-ink-muted" title={authorText}>作者：{authorText}</span>
+                ) : null}
+                {usingOfflineAlbum ? (
+                  <span className="shrink-0 rounded border border-warning-line bg-warning-soft px-1.5 text-xs font-medium text-warning">
+                    离线缓存
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 md:justify-end">
+          <div role="group" aria-label="漫画操作" className="grid grid-cols-3 gap-2 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
             <Button
-              className="h-9 rounded-md bg-control px-3 text-sm font-medium text-on-control hover:bg-control-hover disabled:opacity-60"
+              className="col-span-3 h-11 min-w-0 whitespace-nowrap rounded-md bg-control px-2 text-sm font-medium text-on-control hover:bg-control-hover disabled:opacity-60 sm:col-span-1"
               disabled={!album || !chapters.length}
               onClick={startOrResumeReading}
             >
-              <BookOpen className="h-4 w-4" />
+              <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
               {progressChapter ? "继续阅读" : !album || isSingle ? "阅读" : "从第1话开始"}
             </Button>
-            <button
-              type="button"
-              className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle"
-              onClick={props.onBack}
-            >
-              <ArrowLeft className="h-4 w-4" />
-              返回
-            </button>
-            <button
-              type="button"
-              className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
-              disabled={localFavBusy}
+            <DetailHeaderAction
+              icon={Bookmark}
+              label="本地收藏"
+              busy={localFavBusy}
+              pressed={isLocalFav}
               onClick={toggleLocalFavorite}
               title="仅保存到本机，不影响在线收藏"
-            >
-              <Bookmark className="h-4 w-4" />
-              {isLocalFav ? "取消本地" : "本地收藏"}
-            </button>
-            <Button
-              className="h-9 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
-              disabled={cacheDownloading || !album}
-              loading={cacheDownloading}
-              onClick={cacheAll}
-            >
-              <span className="inline-flex items-center gap-1">
-                {!cacheDownloading ? <Download className="h-4 w-4" /> : null}
-                {cacheDownloading && cacheProgress
-                  ? cacheProgress.total > 0
-                    ? `缓存 ${cacheProgress.done}/${cacheProgress.total}`
-                    : "准备缓存"
-                  : "一键缓存"}
-              </span>
-            </Button>
-            <Button
-              className="h-9 rounded-md border border-line bg-panel px-3 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
-              disabled={toggleBusy || !album}
-              loading={toggleBusy}
+            />
+            <DetailHeaderAction
+              icon={Heart}
+              label="在线收藏"
+              busy={toggleBusy}
+              pressed={Boolean(album?.is_favorite)}
+              disabled={!album}
               onClick={toggleFavorite}
-            >
-              {album?.is_favorite ? "取消收藏" : "收藏"}
-            </Button>
+            />
+            <DetailHeaderAction
+              icon={Download}
+              label="一键缓存"
+              busy={cacheDownloading}
+              disabled={!album || !chapters.length}
+              onClick={cacheAll}
+            />
           </div>
-        </div>
+        </header>
 
         {errorText ? (
           <div className="rounded-lg border border-line bg-panel p-3 text-sm text-danger shadow-sm">
