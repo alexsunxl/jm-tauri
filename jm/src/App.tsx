@@ -16,6 +16,7 @@ import ReadingPage from "./pages/ReadingPage";
 import LoginPage from "./pages/LoginPage";
 import SideNav from "./components/SideNav";
 import { ToastProvider, useToast } from "./components/Toast";
+import { CacheDownloadsProvider, useStopCacheDownloads } from "./cache/CacheDownloads";
 import HomePage from "./pages/HomePage";
 import FavoritesPage from "./pages/FavoritesPage";
 import LocalFavoritesPage from "./pages/LocalFavoritesPage";
@@ -519,6 +520,7 @@ function ReadingRoute(props: { session: Session }) {
 function AppRoutes() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const { showToast } = useToast();
+  const stopCaching = useStopCacheDownloads();
   const autoSignRef = useRef<string | null>(null);
   const autoSignPendingRef = useRef(false);
   const autoLoginAttemptedRef = useRef(false);
@@ -529,17 +531,19 @@ function AppRoutes() {
   }, []);
 
   const onLogout = useCallback(() => {
+    stopCaching();
     clearSession();
     clearBackendSession();
     setSession(null);
-  }, []);
+  }, [stopCaching]);
 
   const onAuthExpired = useCallback(() => {
+    stopCaching();
     autoLoginAttemptedRef.current = false;
     clearSession();
     clearBackendSession();
     setSession(null);
-  }, []);
+  }, [stopCaching]);
 
   useEffect(() => {
     if (session) return;
@@ -665,7 +669,9 @@ export default function App() {
   return (
     <HashRouter>
       <ToastProvider>
-        <AppRoutes />
+        <CacheDownloadsProvider>
+          <AppRoutes />
+        </CacheDownloadsProvider>
       </ToastProvider>
     </HashRouter>
   );

@@ -59,8 +59,11 @@ for (const width of [320, 800]) {
 
     const cache = actions.getByRole("button", { name: "一键缓存", exact: true });
     await cache.click();
+    await expect(page.getByRole("form", { name: "选择缓存范围" })).toBeVisible();
+    expect(await geometry()).toEqual(initialGeometry);
+    await page.getByRole("button", { name: "开始缓存", exact: true }).click();
     await expect(cache).toHaveAttribute("aria-busy", "true");
-    await expect(page.getByText("正在缓存：0/2", { exact: true })).toBeVisible();
+    await expect(page.getByText("章节 0/2 · 本话图片 0/1", { exact: true })).toBeVisible();
     expect(await geometry()).toEqual(initialGeometry);
     await page.evaluate(() => (window as any).__mockReleaseChapterImages("11"));
     await expect(cache).toBeEnabled();

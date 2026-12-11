@@ -38,6 +38,7 @@ static UPDATE_PLUGIN: OnceLock<tauri::plugin::PluginHandle<tauri::Wry>> = OnceLo
 #[cfg(target_os = "android")]
 static APPEARANCE_PLUGIN: OnceLock<tauri::plugin::PluginHandle<tauri::Wry>> = OnceLock::new();
 static READ_PROGRESS_DB: OnceLock<Result<sled::Db, String>> = OnceLock::new();
+static READ_OFFLINE_META_LOCK: Mutex<()> = Mutex::new(());
 static FAVORITE_TAG_SEMAPHORE: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
 
 const JM_HEADER_VER: &str = "1.7.5";
@@ -187,11 +188,21 @@ const LOCAL_FAVORITES_SCAN_PROGRESS_EVENT: &str = "local-favorites-scan-progress
 #[serde(rename_all = "camelCase")]
 struct ReadCacheComicStats {
     aid: String,
+    #[serde(default)]
+    title: Option<String>,
     files: u64,
     bytes: u64,
     updated_at: i64,
     #[serde(default)]
     newest_ms: i64,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadCacheOverview {
+    #[serde(flatten)]
+    stats: ReadCacheStats,
+    items: Vec<ReadCacheComicStats>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -217,13 +228,6 @@ struct ReadOfflineChapterMeta {
     segment_nums: Vec<i64>,
     #[serde(default)]
     updated_at: i64,
-}
-
-#[derive(Debug, Clone)]
-struct ReadCacheDirStats {
-    aid: String,
-    bytes: u64,
-    newest_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1094,7 +1098,10 @@ fn scan_dir_bytes(path: &std::path::Path) -> (u64, u64, i64) {
             if let Ok(meta) = entry.metadata() {
                 if meta.is_dir() {
                     stack.push(p);
-                } else if meta.is_file() {
+                } else if meta.is_file()
+                    && !entry.file_name().to_string_lossy().starts_with(".tmp")
+                    && p.extension().is_none_or(|extension| extension != "tmp")
+                {
                     files += 1;
                     bytes += meta.len();
                     if let Ok(modified) = meta.modified() {
@@ -1109,54 +1116,48 @@ fn scan_dir_bytes(path: &std::path::Path) -> (u64, u64, i64) {
     (files, bytes, newest_ms)
 }
 
-fn scan_read_cache_dirs(read_dir: &std::path::Path) -> Vec<ReadCacheDirStats> {
-    let mut out = Vec::new();
+fn read_cache_items(read_dir: &std::path::Path) -> Result<Vec<ReadCacheComicStats>, String> {
     let entries = match std::fs::read_dir(read_dir) {
-        Ok(v) => v,
-        Err(_) => return out,
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("read cache directory failed: {error}")),
     };
-
+    let updated_at = now_unix_ms();
+    let mut items = Vec::new();
     for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
-        let aid = entry.file_name().to_string_lossy().to_string();
-        let mut bytes = 0u64;
-        let mut newest_ms = 0i64;
-        let mut stack = vec![path];
-        while let Some(dir) = stack.pop() {
-            let sub_entries = match std::fs::read_dir(&dir) {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
-            for sub in sub_entries.flatten() {
-                let p = sub.path();
-                if let Ok(meta) = sub.metadata() {
-                    if meta.is_dir() {
-                        stack.push(p);
-                    } else if meta.is_file() {
-                        bytes += meta.len();
-                        if let Ok(modified) = meta.modified() {
-                            if let Ok(ms) = modified.duration_since(std::time::UNIX_EPOCH) {
-                                let ms = ms.as_millis() as i64;
-                                if ms > newest_ms {
-                                    newest_ms = ms;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        let path = entry.path();
+        let (files, bytes, newest_ms) = scan_dir_bytes(&path);
+        if files == 0 {
+            continue;
         }
-
-        out.push(ReadCacheDirStats {
-            aid,
+        items.push(ReadCacheComicStats {
+            aid: entry.file_name().to_string_lossy().into_owned(),
+            title: read_cache_title(&path),
+            files,
             bytes,
+            updated_at,
             newest_ms,
         });
     }
-    out
+    Ok(items)
+}
+
+fn read_cache_title(path: &std::path::Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct CachedAlbum {
+        name: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct CacheMetadata {
+        album: Option<CachedAlbum>,
+    }
+
+    let bytes = std::fs::read(path.join("offline-meta.json")).ok()?;
+    let metadata: CacheMetadata = serde_json::from_slice(&bytes).ok()?;
+    metadata.album?.name.filter(|name| !name.trim().is_empty())
 }
 
 fn now_unix_ms() -> i64 {
@@ -1186,10 +1187,11 @@ fn load_read_offline_meta<R: tauri::Runtime>(
     aid: &str,
 ) -> Result<Option<ReadOfflineCacheMeta>, String> {
     let path = read_offline_meta_path(app, aid)?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let bytes = std::fs::read(&path).map_err(|e| format!("read offline cache meta failed: {e}"))?;
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("read offline cache meta failed: {error}")),
+    };
     let meta = serde_json::from_slice::<ReadOfflineCacheMeta>(&bytes)
         .map_err(|e| format!("decode offline cache meta failed: {e}"))?;
     Ok(Some(meta))
@@ -1201,102 +1203,73 @@ fn save_read_offline_meta<R: tauri::Runtime>(
     meta: &ReadOfflineCacheMeta,
 ) -> Result<(), String> {
     let path = read_offline_meta_path(app, aid)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("mkdir offline cache meta failed: {e}"))?;
-    }
-    let tmp = path.with_extension("json.tmp");
+    let parent = path
+        .parent()
+        .ok_or_else(|| "offline cache directory missing".to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("mkdir offline cache meta failed: {error}"))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|error| format!("create offline cache meta failed: {error}"))?;
     let bytes =
         serde_json::to_vec(meta).map_err(|e| format!("encode offline cache meta failed: {e}"))?;
-    std::fs::write(&tmp, bytes).map_err(|e| format!("write offline cache meta failed: {e}"))?;
-    match std::fs::remove_file(&path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("replace offline cache meta failed: {e}")),
-    }
-    std::fs::rename(&tmp, &path).map_err(|e| format!("commit offline cache meta failed: {e}"))?;
+    tmp.write_all(&bytes)
+        .map_err(|error| format!("write offline cache meta failed: {error}"))?;
+    tmp.persist(&path)
+        .map_err(|error| format!("commit offline cache meta failed: {error}"))?;
     Ok(())
 }
 
-fn update_read_cache_stats(app: tauri::AppHandle) -> Result<(), String> {
+fn read_cache_overview(read_dir: &std::path::Path) -> Result<ReadCacheOverview, String> {
     let started = Instant::now();
-    let base = resolve_read_cache_dir(&app)?;
-    let read_dir = base.join("read");
-    if !read_dir.exists() {
-        return Ok(());
-    }
-
-    let mut total_files = 0u64;
-    let mut total_bytes = 0u64;
-    let mut total_comics = 0u64;
-    let updated_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| format!("system time error: {e}"))?
-        .as_millis() as i64;
-
-    let mut per_comic: Vec<ReadCacheComicStats> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&read_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let aid = entry.file_name().to_string_lossy().to_string();
-            let (files, bytes, newest_ms) = scan_dir_bytes(&path);
-            if files == 0 {
-                continue;
-            }
-            total_comics += 1;
-            total_files += files;
-            total_bytes += bytes;
-            per_comic.push(ReadCacheComicStats {
-                aid,
-                files,
-                bytes,
-                updated_at,
-                newest_ms,
-            });
-        }
-    }
-
-    let summary = ReadCacheStats {
-        total_bytes,
-        total_files,
-        total_comics,
-        updated_at,
+    let mut items = read_cache_items(read_dir)?;
+    items.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.aid.cmp(&b.aid)));
+    let stats = ReadCacheStats {
+        total_bytes: items.iter().map(|item| item.bytes).sum(),
+        total_files: items.iter().map(|item| item.files).sum(),
+        total_comics: items.len() as u64,
+        updated_at: now_unix_ms(),
         elapsed_ms: started.elapsed().as_millis() as u64,
     };
+    Ok(ReadCacheOverview { stats, items })
+}
 
-    let data_dir = resolve_data_dir()?;
-    let db = sled::open(data_dir.join("cache-stats.sled"))
-        .map_err(|e| format!("open cache stats db failed: {e}"))?;
-    let summary_tree = db
-        .open_tree("read_cache_summary")
-        .map_err(|e| format!("open cache summary tree failed: {e}"))?;
-    let comics_tree = db
-        .open_tree("read_cache_comics")
-        .map_err(|e| format!("open cache comics tree failed: {e}"))?;
-    comics_tree
-        .clear()
-        .map_err(|e| format!("clear cache comics tree failed: {e}"))?;
+async fn manage_read_cache(
+    app: tauri::AppHandle,
+    update: impl FnOnce(&std::path::Path) -> Result<(), String> + Send + 'static,
+) -> Result<ReadCacheOverview, String> {
+    run_cache_disk_task(move || {
+        let base = resolve_read_cache_dir(&app)?;
+        let read_dir = base.join("read");
+        let _guard = READ_OFFLINE_META_LOCK
+            .lock()
+            .map_err(|error| error.to_string())?;
+        update(&read_dir)?;
+        read_cache_overview(&read_dir)
+    })
+    .await
+}
 
-    summary_tree
-        .insert(
-            "summary",
-            serde_json::to_vec(&summary).map_err(|e| format!("encode summary failed: {e}"))?,
-        )
-        .map_err(|e| format!("write summary failed: {e}"))?;
+async fn run_cache_disk_task<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())?
+}
 
-    for item in per_comic {
-        let key = item.aid.as_bytes();
-        let val =
-            serde_json::to_vec(&item).map_err(|e| format!("encode comic stat failed: {e}"))?;
-        let _ = comics_tree.insert(key, val);
-    }
-
-    let _ = summary_tree.flush();
-    let _ = comics_tree.flush();
-    Ok(())
+fn update_read_offline_meta(
+    app: &tauri::AppHandle,
+    aid: &str,
+    update: impl FnOnce(&mut ReadOfflineCacheMeta),
+) -> Result<(), String> {
+    let _guard = READ_OFFLINE_META_LOCK
+        .lock()
+        .map_err(|error| error.to_string())?;
+    let mut meta = load_read_offline_meta(app, aid)?.unwrap_or_default();
+    meta.aid = aid.trim().to_string();
+    meta.updated_at = now_unix_ms();
+    update(&mut meta);
+    save_read_offline_meta(app, aid, &meta)
 }
 
 fn normalize_verify_url(input: &str, base_override: Option<String>) -> String {
@@ -2895,6 +2868,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cache_overview_reads_titles_from_offline_metadata_and_keeps_older_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let read = root.path().join("read");
+        let named = read.join("123");
+        let legacy = read.join("456");
+        std::fs::create_dir_all(&named).unwrap();
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(
+            named.join("offline-meta.json"),
+            br#"{"aid":"123","album":{"name":"Cached comic"},"chapters":{"22":{"chapter":{"images":["1.jpg"]}}}}"#,
+        )
+        .unwrap();
+        std::fs::write(named.join(".tmp-incomplete"), [0; 200]).unwrap();
+        std::fs::write(named.join("p1.png"), [0; 12]).unwrap();
+        std::fs::write(legacy.join("p1.jpg"), [0; 7]).unwrap();
+
+        let overview = read_cache_overview(&read).unwrap();
+        assert_eq!(overview.stats.total_comics, 2);
+        assert_eq!(overview.stats.total_files, 3);
+        assert_eq!(overview.items[0].title.as_deref(), Some("Cached comic"));
+        assert_eq!(overview.items[1].title, None);
+        remove_read_cache_dir(&read, "123").unwrap();
+        let remaining = read_cache_overview(&read).unwrap();
+        assert_eq!(remaining.stats.total_bytes, 7);
+        assert_eq!(remaining.items[0].aid, "456");
+    }
+
     const TEST_CHAPTER_PATH: &str = "chapter/?comicName=&skip=&id=1496233";
 
     fn encrypted_api_test_server(
@@ -3738,53 +3739,40 @@ async fn api_categories(cookies: HashMap<String, String>) -> Result<serde_json::
 }
 
 #[tauri::command]
-fn api_read_cache_stats() -> Result<ReadCacheStats, String> {
-    let data_dir = resolve_data_dir()?;
-    let db = sled::open(data_dir.join("cache-stats.sled"))
-        .map_err(|e| format!("open cache stats db failed: {e}"))?;
-    let summary_tree = db
-        .open_tree("read_cache_summary")
-        .map_err(|e| format!("open cache summary tree failed: {e}"))?;
-    if let Some(val) = summary_tree
-        .get("summary")
-        .map_err(|e| format!("read summary failed: {e}"))?
-    {
-        let stats: ReadCacheStats =
-            serde_json::from_slice(&val).map_err(|e| format!("decode summary failed: {e}"))?;
-        return Ok(stats);
-    }
-    Ok(ReadCacheStats::default())
+async fn api_read_cache_overview(app: tauri::AppHandle) -> Result<ReadCacheOverview, String> {
+    manage_read_cache(app, |_| Ok(())).await
 }
 
 #[tauri::command]
-fn api_read_offline_cache_get(
+async fn api_read_cache_stats(app: tauri::AppHandle) -> Result<ReadCacheStats, String> {
+    Ok(api_read_cache_overview(app).await?.stats)
+}
+
+#[tauri::command]
+async fn api_read_offline_cache_get(
     app: tauri::AppHandle,
     aid: String,
 ) -> Result<Option<ReadOfflineCacheMeta>, String> {
-    load_read_offline_meta(&app, &aid)
+    run_cache_disk_task(move || load_read_offline_meta(&app, &aid)).await
 }
 
 #[tauri::command]
-fn api_read_offline_cache_upsert_album(
+async fn api_read_offline_cache_upsert_album(
     app: tauri::AppHandle,
     aid: String,
     album: serde_json::Value,
 ) -> Result<(), String> {
-    if let Ok(cache) = album_tags::AlbumTagCache::open() {
-        let _ = cache.store_album(&aid, &album, now_unix_ms());
-    }
-    let mut meta = load_read_offline_meta(&app, &aid)?.unwrap_or_else(|| ReadOfflineCacheMeta {
-        aid: aid.trim().to_string(),
-        ..ReadOfflineCacheMeta::default()
-    });
-    meta.aid = aid.trim().to_string();
-    meta.album = Some(album);
-    meta.updated_at = now_unix_ms();
-    save_read_offline_meta(&app, &aid, &meta)
+    run_cache_disk_task(move || {
+        if let Ok(cache) = album_tags::AlbumTagCache::open() {
+            let _ = cache.store_album(&aid, &album, now_unix_ms());
+        }
+        update_read_offline_meta(&app, &aid, |meta| meta.album = Some(album))
+    })
+    .await
 }
 
 #[tauri::command]
-fn api_read_offline_cache_upsert_chapter(
+async fn api_read_offline_cache_upsert_chapter(
     app: tauri::AppHandle,
     aid: String,
     chapter_id: String,
@@ -3796,93 +3784,79 @@ fn api_read_offline_cache_upsert_chapter(
     if chapter_id.is_empty() {
         return Err("chapter id is empty".to_string());
     }
-    let mut meta = load_read_offline_meta(&app, &aid)?.unwrap_or_else(|| ReadOfflineCacheMeta {
-        aid: aid.trim().to_string(),
-        ..ReadOfflineCacheMeta::default()
-    });
-    meta.aid = aid.trim().to_string();
-    let now = now_unix_ms();
-    meta.chapters.insert(
-        chapter_id,
-        ReadOfflineChapterMeta {
-            chapter: Some(chapter),
-            scramble_id,
-            segment_nums,
-            updated_at: now,
-        },
-    );
-    meta.updated_at = now;
-    save_read_offline_meta(&app, &aid, &meta)
+    run_cache_disk_task(move || {
+        update_read_offline_meta(&app, &aid, |meta| {
+            meta.chapters.insert(
+                chapter_id,
+                ReadOfflineChapterMeta {
+                    chapter: Some(chapter),
+                    scramble_id,
+                    segment_nums,
+                    updated_at: meta.updated_at,
+                },
+            );
+        })
+    })
+    .await
 }
 
 #[tauri::command]
-fn api_read_cache_list(app: tauri::AppHandle) -> Result<Vec<ReadCacheComicStats>, String> {
-    update_read_cache_stats(app)?;
-    let data_dir = resolve_data_dir()?;
-    let db = sled::open(data_dir.join("cache-stats.sled"))
-        .map_err(|e| format!("open cache stats db failed: {e}"))?;
-    let comics_tree = db
-        .open_tree("read_cache_comics")
-        .map_err(|e| format!("open cache comics tree failed: {e}"))?;
-    let mut out = Vec::new();
-    for item in comics_tree.iter() {
-        let (_, val) = item.map_err(|e| format!("sled iter failed: {e}"))?;
-        if let Ok(entry) = serde_json::from_slice::<ReadCacheComicStats>(&val) {
-            out.push(entry);
-        }
+async fn api_read_cache_list(app: tauri::AppHandle) -> Result<Vec<ReadCacheComicStats>, String> {
+    Ok(api_read_cache_overview(app).await?.items)
+}
+
+fn remove_read_cache_dir(base: &std::path::Path, aid: &str) -> Result<(), String> {
+    let mut components = std::path::Path::new(aid).components();
+    if !matches!(components.next(), Some(std::path::Component::Normal(_)))
+        || components.next().is_some()
+        || sanitize_path_component(aid) != aid
+        || aid.starts_with('.')
+        || aid.ends_with('.')
+    {
+        return Err("invalid cache aid".to_string());
     }
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
-    Ok(out)
+    match std::fs::remove_dir_all(base.join(aid)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("remove cache failed: {error}")),
+    }
 }
 
 #[tauri::command]
-fn api_read_cache_remove(app: tauri::AppHandle, aid: String) -> Result<ReadCacheStats, String> {
-    let trimmed = aid.trim();
-    if trimmed.is_empty() {
-        return Err("aid is empty".to_string());
-    }
-    let base = resolve_read_cache_dir(&app)?;
-    let dir = base.join("read").join(sanitize_path_component(trimmed));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|e| format!("remove cache failed: {e}"))?;
-    }
-    update_read_cache_stats(app.clone())?;
-    api_read_cache_stats()
+async fn api_read_cache_remove(
+    app: tauri::AppHandle,
+    aid: String,
+) -> Result<ReadCacheOverview, String> {
+    manage_read_cache(app, move |read_dir| {
+        remove_read_cache_dir(read_dir, aid.trim())
+    })
+    .await
 }
 
 #[tauri::command]
-fn api_read_cache_refresh(app: tauri::AppHandle) -> Result<(), String> {
-    update_read_cache_stats(app)
+async fn api_read_cache_refresh(app: tauri::AppHandle) -> Result<(), String> {
+    api_read_cache_overview(app).await.map(drop)
 }
 
 #[tauri::command]
-fn api_read_cache_cleanup(app: tauri::AppHandle, max_bytes: u64) -> Result<ReadCacheStats, String> {
-    let base = resolve_read_cache_dir(&app)?;
-    let read_dir = base.join("read");
-    if !read_dir.exists() {
-        return Ok(ReadCacheStats::default());
-    }
-
-    let mut entries = scan_read_cache_dirs(&read_dir);
-    let mut total: u64 = entries.iter().map(|e| e.bytes).sum();
-
-    if total > max_bytes {
-        entries.sort_by(|a, b| a.newest_ms.cmp(&b.newest_ms));
-        for entry in entries {
-            if total <= max_bytes {
+async fn api_read_cache_cleanup(
+    app: tauri::AppHandle,
+    max_bytes: u64,
+) -> Result<ReadCacheOverview, String> {
+    manage_read_cache(app, move |read_dir| {
+        let mut items = read_cache_items(read_dir)?;
+        let mut bytes: u64 = items.iter().map(|item| item.bytes).sum();
+        items.sort_by_key(|item| item.newest_ms);
+        for item in items {
+            if bytes <= max_bytes {
                 break;
             }
-            let dir = read_dir.join(sanitize_path_component(&entry.aid));
-            if let Err(e) = std::fs::remove_dir_all(&dir) {
-                logl!("[tauri][cache] remove {:?} failed: {}", dir, e);
-                continue;
-            }
-            total = total.saturating_sub(entry.bytes);
+            remove_read_cache_dir(read_dir, &item.aid)?;
+            bytes = bytes.saturating_sub(item.bytes);
         }
-    }
-
-    update_read_cache_stats(app.clone())?;
-    api_read_cache_stats()
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -4444,8 +4418,11 @@ async fn api_chapter(
     app: tauri::AppHandle,
     id: String,
     cookies: HashMap<String, String>,
+    read_key: Option<String>,
+    registry: tauri::State<'_, CancelRegistry>,
 ) -> Result<serde_json::Value, String> {
-    load_chapter(&id, &cookies, Some(&app)).await
+    let token = read_key.as_deref().map(|key| registry.token_for(key));
+    cancelable(load_chapter(&id, &cookies, Some(&app)), token.as_deref()).await?
 }
 
 async fn load_chapter(
@@ -4602,11 +4579,20 @@ fn parse_scramble_id(text: &str) -> Option<i64> {
 }
 
 #[tauri::command]
-async fn api_chapter_scramble_id(id: String) -> Result<i64, String> {
+async fn api_chapter_scramble_id(
+    id: String,
+    read_key: Option<String>,
+    registry: tauri::State<'_, CancelRegistry>,
+) -> Result<i64, String> {
     let client = api_domain_http_client()?;
     let preferred = preferred_api_base();
     let candidates = reading_domain_candidates(preferred.as_deref())?;
-    fetch_chapter_scramble_id(&id, &client, &candidates).await
+    let token = read_key.as_deref().map(|key| registry.token_for(key));
+    cancelable(
+        fetch_chapter_scramble_id(&id, &client, &candidates),
+        token.as_deref(),
+    )
+    .await?
 }
 
 async fn fetch_chapter_scramble_id(
@@ -5388,7 +5374,21 @@ async fn api_image_descramble_file(
 
     let out_path = out_dir.join(format!("{key}.{ext}"));
     if !out_path.exists() {
-        std::fs::write(&out_path, &out).map_err(|e| format!("write file failed: {e}"))?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&out_dir)
+            .map_err(|error| format!("create cache file failed: {error}"))?;
+        tmp.write_all(&out)
+            .map_err(|error| format!("write file failed: {error}"))?;
+        if token
+            .as_ref()
+            .is_some_and(|token| token.load(Ordering::Relaxed))
+        {
+            return Err("cancelled".to_string());
+        }
+        match tmp.persist_noclobber(&out_path) {
+            Ok(_) => {}
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("commit cache image failed: {error}")),
+        }
     }
 
     logd!(
@@ -5690,13 +5690,6 @@ pub fn run() {
                 }
             }
             app.manage(LocalFavoritesStore::open());
-            let handle = app.handle().clone();
-            std::thread::spawn(move || loop {
-                if let Err(e) = update_read_cache_stats(handle.clone()) {
-                    logl!("[tauri][cache] scan failed: {e}");
-                }
-                std::thread::sleep(Duration::from_secs(600));
-            });
             let follow_handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 let h = follow_handle.clone();
@@ -5750,6 +5743,7 @@ pub fn run() {
             api_comments,
             api_comment_send,
             api_categories,
+            api_read_cache_overview,
             api_read_cache_stats,
             api_read_offline_cache_get,
             api_read_offline_cache_upsert_album,

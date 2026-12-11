@@ -1,3 +1,5 @@
+import { DownloadSpeedWindow } from "./downloadSpeed";
+
 export const READER_NETWORK_POLICY = {
   windowMs: 5_000,
   serialBelowBytesPerSecond: 128 * 1024,
@@ -13,7 +15,6 @@ export type ReaderNetworkProgress = {
 };
 
 export const READER_TRANSFER_SPEED_STALE_MS = 1_200;
-const READER_DOWNLOAD_SPEED_WINDOW_MS = 750;
 
 export function getReaderTransferSpeed(event: ReaderNetworkProgress) {
   return event.phase === "progress" && event.elapsedMs && event.elapsedMs > 0
@@ -29,7 +30,7 @@ export class ReaderLoadGovernor {
   private demands = new Map<string, { foreground: boolean; pending: boolean }>();
   private listeners = new Set<() => void>();
   private samples: Array<{ at: number; bytes: number }> = [];
-  private downloadSamples: Array<{ at: number; bytes: number }> = [];
+  private downloadSpeed = new DownloadSpeedWindow();
   private busyIntervals: Array<{ start: number; end: number }> = [];
   private observedSince: number | null = null;
   private lastAt: number | null = null;
@@ -40,12 +41,7 @@ export class ReaderLoadGovernor {
   }
 
   getDownloadSpeed(now: number) {
-    const cutoff = now - READER_DOWNLOAD_SPEED_WINDOW_MS;
-    let bytes = 0;
-    for (const sample of this.downloadSamples) {
-      if (sample.at > cutoff && sample.at <= now) bytes += sample.bytes;
-    }
-    return (bytes * 1000) / (READER_DOWNLOAD_SPEED_WINDOW_MS * 1024);
+    return this.downloadSpeed.getSpeed(now);
   }
 
   subscribe(listener: () => void) {
@@ -97,8 +93,7 @@ export class ReaderLoadGovernor {
       if (event.phase === "progress" && Number.isFinite(event.bytes) && event.bytes > 0) {
         const sample = { at: now, bytes: event.bytes };
         this.samples.push(sample);
-        this.downloadSamples = this.downloadSamples.filter(({ at }) => at > now - READER_DOWNLOAD_SPEED_WINDOW_MS);
-        this.downloadSamples.push(sample);
+        this.downloadSpeed.record(event.bytes, now);
       }
       this.evaluate(now);
       if (event.phase === "end") this.transfers.delete(id);

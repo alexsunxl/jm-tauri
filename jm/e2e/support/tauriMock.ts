@@ -54,6 +54,7 @@ type MockOptions = {
   albumTotalPhotos?: number | string;
   chapterImages?: Record<string, string[]>;
   offlineChapterImages?: Record<string, string[]>;
+  cacheItems?: Array<{ aid: string; title?: string; bytes: number; files: number }>;
   cachedComicPageCounts?: Record<string, number>;
   comicPageCountDelayMs?: number;
   followAids?: string[];
@@ -80,6 +81,7 @@ type MockOptions = {
   latestDelayMs?: number;
   continuousReading?: boolean;
   blockedReaderChapters?: string[];
+  blockCachePreparation?: boolean;
   blockedDetailRequests?: Array<"api_album" | "api_favorite_toggle" | "api_local_favorite_toggle">;
   readerImageDelayMs?: number;
   readerNetworkBytesPerSecond?: number;
@@ -106,6 +108,14 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
     const promoteBlocks = Array.isArray(payload.promoteBlocks) ? payload.promoteBlocks : [];
     const albumSeries = Array.isArray(payload.albumSeries) ? payload.albumSeries : [];
     const chapterImages = payload.chapterImages ?? {};
+    let cacheItems = payload.cacheItems ?? [];
+    const cacheOverview = () => ({
+      totalBytes: cacheItems.reduce((total, item) => total + item.bytes, 0),
+      totalFiles: cacheItems.reduce((total, item) => total + item.files, 0),
+      totalComics: cacheItems.length,
+      updatedAt: Date.now(),
+      items: [...cacheItems],
+    });
     const followAids = Array.isArray(payload.followAids) ? payload.followAids : [];
     const readProgress = payload.readProgress ?? {};
     const appVersion =
@@ -207,6 +217,7 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
     const detailGates = new Map<string, Promise<void>>((payload.blockedDetailRequests ?? []).map((cmd) => [
       cmd, new Promise<void>((resolve) => detailReleases.set(cmd, resolve)),
     ]));
+    const cachePreparationCancels = new Map<string, Array<() => void>>();
     (window as any).__mockReleaseDetailRequest = (cmd: string) => detailReleases.get(cmd)?.();
     (window as any).__mockSetChapterImages = (id: string, images: string[]) => {
       chapterImages[id] = images;
@@ -275,6 +286,15 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
       (window as any).__mockInvokeCalls.push({ cmd, args: args ?? {} });
       const detailGate = detailGates.get(cmd);
       if (detailGate) await detailGate;
+      const readKey = typeof args?.readKey === "string" ? args.readKey : "";
+      if (payload.blockCachePreparation && readKey.startsWith("cache:") &&
+        (cmd === "api_chapter" || cmd === "api_chapter_scramble_id")) {
+        return new Promise<never>((_, reject) => {
+          const callbacks = cachePreparationCancels.get(readKey) ?? [];
+          callbacks.push(() => reject("cancelled"));
+          cachePreparationCancels.set(readKey, callbacks);
+        });
+      }
       switch (cmd) {
         case "login": {
           const username = typeof args?.username === "string" ? args.username.trim() : "";
@@ -492,13 +512,17 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           emitEvent("api-domain-state-changed", null);
           return domainBases;
         }
-        case "api_read_cache_stats": {
-          return {
-            totalBytes: 1024,
-            totalFiles: 2,
-            totalComics: 1,
-            updatedAt: Date.now(),
-          };
+        case "api_read_cache_stats":
+        case "api_read_cache_overview": {
+          return cacheOverview();
+        }
+        case "api_read_cache_remove": {
+          cacheItems = cacheItems.filter((item) => item.aid !== String(args?.aid));
+          return cacheOverview();
+        }
+        case "api_read_cache_cleanup": {
+          while (cacheItems.length && cacheOverview().totalBytes > Number(args?.maxBytes)) cacheItems.shift();
+          return cacheOverview();
         }
         case "api_follow_state_list": {
           return followAids.map((aid) => ({
@@ -624,15 +648,18 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
             pageIndex: value.pageIndex,
           }));
         }
+        case "api_read_cancel": {
+          for (const cancel of cachePreparationCancels.get(readKey) ?? []) cancel();
+          cachePreparationCancels.delete(readKey);
+          return null;
+        }
         case "api_read_progress_upsert":
         case "api_read_progress_clear":
-        case "api_read_cancel":
         case "api_read_offline_cache_upsert_album":
         case "api_session_clear":
         case "app_update_open":
         case "app_set_appearance":
         case "api_read_cache_refresh":
-        case "api_read_cache_cleanup":
         case "api_config_set_socks_proxy":
         case "api_api_base_latency":
         case "api_read_progress_export":

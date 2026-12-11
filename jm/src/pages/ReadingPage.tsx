@@ -3,6 +3,8 @@ import type { Dispatch, SetStateAction } from "react";
 import { AlertTriangle, Info, RefreshCw } from "lucide-react";
 import type { Session } from "../auth/session";
 import { getImgBase } from "../config/endpoints";
+import { chapterImagePaths, getChapterImages } from "../reading/chapterImages";
+import type { ReadImage } from "../reading/chapterImages";
 import Loading from "../components/Loading";
 import { useToast } from "../components/Toast";
 import { upsertReadProgress } from "../reading/progress";
@@ -36,8 +38,6 @@ type LoadInfoStats = {
 
 type ProcessedMap = Record<number, { url?: string; error?: string; retries?: number }>;
 type PageTransfers = Partial<Record<number, PageTransfer>>;
-
-type ReadImage = { raw: string; url: string; pictureName: string };
 
 type Ref<T> = { current: T };
 
@@ -499,12 +499,6 @@ type OfflineCacheMeta = {
   updatedAt?: number;
 };
 
-function chapterImagePaths(chapter: Chapter | null): string[] {
-  return Array.isArray(chapter?.images)
-    ? chapter.images.filter((path) => typeof path === "string" && path.trim().length > 0)
-    : [];
-}
-
 type ChapterMeta = {
   chapterId: string;
   chapterSort?: string;
@@ -631,26 +625,6 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
     </div>
   );
 });
-
-function normalizeImgUrl(p: string, chapterId: string) {
-  if (!p) return "";
-  if (p.startsWith("http://") || p.startsWith("https://")) return p;
-  const base = getImgBase();
-  if (p.startsWith("/")) return `${base}${p}`;
-  return `${base}/media/photos/${chapterId}/${p}`;
-}
-
-function numKey(s: string): number | null {
-  const m = s.match(/\d+/);
-  if (!m) return null;
-  const n = Number(m[0]);
-  return Number.isFinite(n) ? n : null;
-}
-
-function pictureNameFromPath(p: string): string {
-  const base = p.split("/").pop() ?? p;
-  return base.split(".")[0] ?? "";
-}
 
 function isEditingKeyTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -952,23 +926,7 @@ function useChapterLoad(params: {
   const [segmentNums, setSegmentNums] = useState<number[] | null>(null);
   const chapterLoadToken = useRef(0);
 
-  const images = useMemo<ReadImage[]>(() => {
-    const sorted = chapterImagePaths(chapter).sort((a, b) => {
-      const na = numKey(a);
-      const nb = numKey(b);
-      if (na == null && nb == null) return a.localeCompare(b);
-      if (na == null) return 1;
-      if (nb == null) return -1;
-      return na - nb;
-    });
-    return sorted
-      .map((p) => ({
-        raw: p,
-        url: normalizeImgUrl(p, params.chapterId),
-        pictureName: pictureNameFromPath(p),
-      }))
-      .filter((x) => Boolean(x.url));
-  }, [chapter, params.chapterId]);
+  const images = useMemo(() => getChapterImages(chapter, params.chapterId), [chapter, params.chapterId]);
 
   const loadChapter = useCallback(async () => {
     const token = ++chapterLoadToken.current;

@@ -23,7 +23,8 @@ import {
   subscribeSettings,
 } from "../settings/userSettings";
 import { useToast } from "../components/Toast";
-import { HelpCircle, Loader2, Trash2 } from "lucide-react";
+import CacheManagement from "../cache/CacheManagement";
+import { formatBytes } from "../format/bytes";
 import { getAppearance, setAppearance } from "../settings/appearance";
 import ApiDomainSettings from "../settings/ApiDomainSettings";
 
@@ -63,14 +64,6 @@ type UpdateDownloadProgressEvent = {
   percent?: number | null;
 };
 
-type ReadCacheComicStats = {
-  aid: string;
-  files: number;
-  bytes: number;
-  updatedAt: number;
-  newestMs?: number;
-};
-
 const UPDATE_DOWNLOAD_PROGRESS_EVENT = "app-update-download-progress";
 
 function buildChannelFromVersion(version: string) {
@@ -92,13 +85,6 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
   const [socksProxy, setSocksProxy] = useState("");
   const [proxyLoading, setProxyLoading] = useState(false);
   const [proxyMsg, setProxyMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [cacheStats, setCacheStats] = useState<{
-    totalBytes: number;
-    totalFiles: number;
-    totalComics: number;
-    updatedAt: number;
-    elapsedMs?: number;
-  } | null>(null);
   const [appVersion, setAppVersion] = useState<string>("");
   const buildChannel = useMemo(() => buildChannelFromVersion(appVersion), [appVersion]);
   const isDevBuild = buildChannel !== "release";
@@ -107,27 +93,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
   const [updateLoading, setUpdateLoading] = useState(false);
   const [updateDownloading, setUpdateDownloading] = useState(false);
   const [updateDownloadProgress, setUpdateDownloadProgress] = useState<number | null>(null);
-  const [cacheError, setCacheError] = useState("");
-  const [cacheRefreshing, setCacheRefreshing] = useState(false);
-  const [cacheCleaning, setCacheCleaning] = useState(false);
-  const [cacheDetailOpen, setCacheDetailOpen] = useState(false);
-  const [cacheItems, setCacheItems] = useState<ReadCacheComicStats[]>([]);
-  const [cacheItemDeleting, setCacheItemDeleting] = useState<Record<string, boolean>>({});
-  const [cacheTipOpen, setCacheTipOpen] = useState(false);
-  const cacheTipRef = useRef<HTMLDivElement | null>(null);
   const updateDownloadUrlRef = useRef("");
-
-  const formatBytes = (bytes: number) => {
-    if (!Number.isFinite(bytes)) return "0 B";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    let v = Math.max(0, bytes);
-    let idx = 0;
-    while (v >= 1024 && idx < units.length - 1) {
-      v /= 1024;
-      idx += 1;
-    }
-    return `${v.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-  };
 
   useEffect(() => {
     return subscribeSettings(() => {
@@ -179,18 +145,6 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
   }, []);
 
   useEffect(() => {
-    if (!cacheTipOpen) return;
-    const onDown = (ev: MouseEvent) => {
-      const target = ev.target as HTMLElement | null;
-      if (!target) return;
-      if (cacheTipRef.current?.contains(target)) return;
-      setCacheTipOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [cacheTipOpen]);
-
-  useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | null = null;
     const setup = async () => {
@@ -235,109 +189,6 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
       if (unlisten) unlisten();
     };
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const stats = await invoke<{
-          totalBytes: number;
-          totalFiles: number;
-          totalComics: number;
-          updatedAt: number;
-        }>("api_read_cache_stats");
-        const items = await invoke<ReadCacheComicStats[]>("api_read_cache_list");
-        if (cancelled) return;
-        setCacheStats(stats);
-        setCacheItems(Array.isArray(items) ? items : []);
-        setCacheError("");
-      } catch (e) {
-        if (cancelled) return;
-        const msg = e instanceof Error ? e.message : String(e);
-        setCacheError(msg);
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const refreshCacheStats = async () => {
-    setCacheRefreshing(true);
-    setCacheError("");
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("api_read_cache_refresh");
-      const stats = await invoke<{
-        totalBytes: number;
-        totalFiles: number;
-        totalComics: number;
-        updatedAt: number;
-        elapsedMs?: number;
-      }>("api_read_cache_stats");
-      const items = await invoke<ReadCacheComicStats[]>("api_read_cache_list");
-      setCacheStats(stats);
-      setCacheItems(Array.isArray(items) ? items : []);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setCacheError(msg);
-    } finally {
-      setCacheRefreshing(false);
-    }
-  };
-
-  const cleanupCache = async () => {
-    setCacheCleaning(true);
-    setCacheError("");
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const stats = await invoke<{
-        totalBytes: number;
-        totalFiles: number;
-        totalComics: number;
-        updatedAt: number;
-        elapsedMs?: number;
-      }>("api_read_cache_cleanup", { maxBytes: 2 * 1024 * 1024 * 1024 });
-      const items = await invoke<ReadCacheComicStats[]>("api_read_cache_list");
-      setCacheStats(stats);
-      setCacheItems(Array.isArray(items) ? items : []);
-      showToast({ ok: true, text: "清理完成" });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setCacheError(msg);
-      showToast({ ok: false, text: `清理失败：${msg}` });
-    } finally {
-      setCacheCleaning(false);
-    }
-  };
-
-  const removeCacheItem = async (aid: string) => {
-    if (!aid) return;
-    setCacheItemDeleting((prev) => ({ ...prev, [aid]: true }));
-    setCacheError("");
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const stats = await invoke<{
-        totalBytes: number;
-        totalFiles: number;
-        totalComics: number;
-        updatedAt: number;
-        elapsedMs?: number;
-      }>("api_read_cache_remove", { aid });
-      const items = await invoke<ReadCacheComicStats[]>("api_read_cache_list");
-      setCacheStats(stats);
-      setCacheItems(Array.isArray(items) ? items : []);
-      showToast({ ok: true, text: `已删除 AID ${aid} 的阅读缓存` });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setCacheError(msg);
-      showToast({ ok: false, text: `删除失败：${msg}` });
-    } finally {
-      setCacheItemDeleting((prev) => ({ ...prev, [aid]: false }));
-    }
-  };
 
   const checkUpdate = useCallback(async () => {
     setUpdateLoading(true);
@@ -437,102 +288,7 @@ export default function SettingsPage(props: { session: Session; onLogout: () => 
         </button>
       </div>
 
-      <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
-        <div className="mb-3 text-sm font-medium text-ink">缓存状态</div>
-        <div className="mb-2 flex items-center gap-2">
-          <button
-            type="button"
-            className="h-8 rounded-md border border-line bg-panel px-2 text-sm hover:bg-subtle disabled:opacity-60"
-            onClick={() => void refreshCacheStats()}
-            disabled={cacheRefreshing || cacheCleaning}
-          >
-            手动刷新
-          </button>
-          <button
-            type="button"
-            className="h-8 rounded-md border border-line bg-panel px-2 text-sm hover:bg-subtle disabled:opacity-60"
-            onClick={() => setCacheDetailOpen((v) => !v)}
-            disabled={cacheRefreshing || cacheCleaning}
-          >
-            {cacheDetailOpen ? "收起详情" : "缓存详情"}
-          </button>
-          <div className="relative flex items-center gap-1" ref={cacheTipRef}>
-            <button
-              type="button"
-              className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-danger hover:bg-subtle disabled:opacity-60"
-              onClick={() => void cleanupCache()}
-              disabled={cacheRefreshing || cacheCleaning}
-            >
-              清除缓存
-            </button>
-            <button
-              type="button"
-              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:bg-subtle"
-              onClick={() => setCacheTipOpen((v) => !v)}
-              aria-label="查看缓存清理策略"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
-            {cacheTipOpen ? (
-              <div className="absolute left-1/2 top-9 z-10 w-[min(320px,90vw)] -translate-x-1/2 rounded-md border border-line bg-panel p-2 text-xs text-ink-secondary shadow-md break-words md:left-auto md:right-0 md:translate-x-0 md:w-64">
-                超过 2GB 时，从最久未访问的漫画开始清理；每次清理仅删除阅读缓存目录下的内容。
-              </div>
-            ) : null}
-          </div>
-          {cacheRefreshing ? <div className="text-xs text-ink-subtle">正在计算...</div> : null}
-          {cacheCleaning ? <div className="text-xs text-ink-subtle">正在清理...</div> : null}
-        </div>
-        {cacheError ? (
-          <div className="text-sm text-danger">读取失败：{cacheError}</div>
-        ) : cacheStats ? (
-          <div className="space-y-1 text-sm text-ink-secondary">
-            <div>阅读缓存：{formatBytes(cacheStats.totalBytes)}</div>
-            <div>
-              文件数：{cacheStats.totalFiles} · 漫画数：{cacheStats.totalComics}
-            </div>
-            <div>计算耗时：{cacheStats.elapsedMs ? `${cacheStats.elapsedMs} ms` : "—"}</div>
-            <div className="text-xs text-ink-subtle">
-              更新于：{cacheStats.updatedAt ? new Date(cacheStats.updatedAt).toLocaleString() : "—"}
-            </div>
-          </div>
-        ) : (
-          <div className="text-sm text-ink-subtle">加载中…</div>
-        )}
-        {cacheDetailOpen ? (
-          <div className="mt-3 overflow-hidden rounded-md border border-line">
-            {cacheItems.length === 0 ? (
-              <div className="p-3 text-sm text-ink-subtle">暂无阅读缓存条目</div>
-            ) : (
-              <div className="max-h-80 overflow-auto divide-y divide-line-soft">
-                {cacheItems.map((item) => (
-                  <div key={item.aid} className="flex items-center gap-3 px-3 py-2 text-sm">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-ink">AID：{item.aid}</div>
-                      <div className="truncate text-xs text-ink-subtle">
-                        {formatBytes(item.bytes)} · {item.files} 个文件
-                        {item.newestMs ? ` · 最近 ${new Date(item.newestMs).toLocaleString()}` : ""}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="inline-flex h-8 items-center gap-1 rounded-md border border-line bg-panel px-2 text-xs text-danger hover:bg-subtle disabled:opacity-60"
-                      onClick={() => void removeCacheItem(item.aid)}
-                      disabled={Boolean(cacheItemDeleting[item.aid]) || cacheRefreshing || cacheCleaning}
-                    >
-                      {cacheItemDeleting[item.aid] ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      删除
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : null}
-      </div>
+      <CacheManagement />
 
       <div className="hidden md:block rounded-lg border border-line bg-panel p-4 shadow-sm">
         <div className="mb-3 text-sm font-medium text-ink">阅读滚动</div>

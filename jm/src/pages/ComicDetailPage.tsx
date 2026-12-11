@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import useSWR from "swr";
 import { ArrowLeft, BookOpen, Bookmark, Download, Heart, Loader2, Star } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
@@ -25,6 +26,8 @@ import type { ReadingTarget } from "../reading/navigation";
 import Loading from "../components/Loading";
 import CoverImage from "../components/CoverImage";
 import { onlineTagError, useOnlineFavoriteTags } from "../favorites/onlineTags";
+import CacheDownloadPanel from "../cache/CacheDownloadPanel";
+import { useCacheDownloads } from "../cache/CacheDownloads";
 
 type Album = {
   id: string | number;
@@ -236,26 +239,6 @@ function albumCoverUrl(aid: string) {
   return `${getImgBase()}/media/albums/${aid}_3x4.jpg`;
 }
 
-function normalizeImgUrl(p: string, chapterId: string) {
-  if (!p) return "";
-  if (p.startsWith("http://") || p.startsWith("https://")) return p;
-  const base = getImgBase();
-  if (p.startsWith("/")) return `${base}${p}`;
-  return `${base}/media/photos/${chapterId}/${p}`;
-}
-
-function numKey(s: string): number | null {
-  const m = s.match(/\d+/);
-  if (!m) return null;
-  const n = Number(m[0]);
-  return Number.isFinite(n) ? n : null;
-}
-
-function pictureNameFromPath(p: string): string {
-  const base = p.split("/").pop() ?? p;
-  return base.split(".")[0] ?? "";
-}
-
 function DetailHeaderAction({ icon: Icon, label, busy, disabled, pressed, onClick, title }: {
   icon: LucideIcon;
   label: string;
@@ -301,8 +284,7 @@ export default function ComicDetailPage(props: {
   const [progress, setProgress] = useState<ReadProgress | null>(() => getReadProgress(props.aid));
   const [comicPageCount, setComicPageCount] = useState<number | null>(null);
   const [comicPageLoading, setComicPageLoading] = useState(false);
-  const [cacheDownloading, setCacheDownloading] = useState(false);
-  const [cacheProgress, setCacheProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
+  const [cacheChoice, setCacheChoice] = useState<{ aid: string; chapterId: string } | null>(null);
   const [commentPage, setCommentPage] = useState(1);
   const [commentInput, setCommentInput] = useState("");
   const [commentReplyTo, setCommentReplyTo] = useState<CommentItem | null>(null);
@@ -310,6 +292,7 @@ export default function ComicDetailPage(props: {
   const [commentActionError, setCommentActionError] = useState("");
   const [commentPageSize, setCommentPageSize] = useState(0);
   const { showToast } = useToast();
+  const { job: cacheJob, active: cacheActive, start: startCacheDownload } = useCacheDownloads();
 
   const {
     data: albumData,
@@ -357,6 +340,11 @@ export default function ComicDetailPage(props: {
   const rootAid = readingWork.workId || props.aid;
   const chapters = readingWork.chapters;
   const isSingle = Boolean(album) && readingWork.kind === "single";
+  const showingCacheChoice = cacheChoice?.aid === rootAid && !cacheActive && Boolean(album);
+  const selectedCacheIndex = cacheChoice?.aid === rootAid
+    ? chapters.findIndex((chapter) => toNavigationId(chapter.id) === cacheChoice.chapterId)
+    : -1;
+  const selectedCacheChapter = chapters[Math.max(selectedCacheIndex, 0)];
 
   const coverUrl = useMemo(() => albumCoverUrl(rootAid), [rootAid]);
 
@@ -625,86 +613,23 @@ export default function ComicDetailPage(props: {
     }
   }, [album?.name, authorText, coverUrl, rootAid, showToast]);
 
-  const cacheAll = useCallback(async () => {
+  function cacheFrom(startIndex: number) {
     if (!album || chapters.length === 0) return;
-    setCacheDownloading(true);
-    setCacheProgress({ done: 0, total: 0, failed: 0 });
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const cacheAid = rootAid;
-      void invoke("api_cover_cache", { url: coverUrl }).catch(() => {
-        // best-effort cover cache for offline detail display
-      });
-      await invoke("api_read_offline_cache_upsert_album", {
-        aid: cacheAid,
-        album,
-      });
-      let done = 0;
-      let failed = 0;
-      let total = 0;
-      const cacheJobs: Array<{ chapterId: string; images: string[]; nums: number[] }> = [];
-      for (const chapter of chapters) {
-        const chapterId = toId(chapter.id) || rootAid;
-        if (!chapterId) continue;
-        const [raw, scramble] = await Promise.all([
-          invoke<any>("api_chapter", { id: chapterId, cookies: props.session.cookies }),
-          invoke<number>("api_chapter_scramble_id", { id: chapterId }).catch(() => 220980),
-        ]);
-        const imagePaths = Array.isArray(raw?.images) ? raw.images.filter((x: unknown): x is string => typeof x === "string") : [];
-        const sorted = [...imagePaths].sort((a, b) => {
-          const na = numKey(a);
-          const nb = numKey(b);
-          if (na == null && nb == null) return a.localeCompare(b);
-          if (na == null) return 1;
-          if (nb == null) return -1;
-          return na - nb;
-        });
-        const nums = await invoke<number[]>("api_segmentation_nums", {
-          epsId: chapterId,
-          scrambleId: scramble,
-          pictureNames: sorted.map(pictureNameFromPath),
-        });
-        await invoke("api_read_offline_cache_upsert_chapter", {
-          aid: cacheAid,
-          chapterId,
-          chapter: raw,
-          scrambleId: scramble,
-          segmentNums: nums,
-        });
-        total += sorted.length;
-        cacheJobs.push({ chapterId, images: sorted, nums });
-      }
-      setCacheProgress({ done, total, failed });
-      for (const job of cacheJobs) {
-        for (let i = 0; i < job.images.length; i += 1) {
-          try {
-            await invoke<string>("api_image_descramble_file", {
-              url: normalizeImgUrl(job.images[i], job.chapterId),
-              num: job.nums[i] ?? 0,
-              aid: cacheAid,
-              readKey: undefined,
-            });
-          } catch {
-            failed += 1;
-          } finally {
-            done += 1;
-            setCacheProgress({ done, total, failed });
-          }
-        }
-      }
-      await invoke("api_read_cache_refresh");
-      showToast({ ok: failed === 0, text: failed === 0 ? "缓存下载完成" : `缓存完成，失败 ${failed} 张` });
-    } catch (e) {
-      if (isAuthExpiredError(e)) {
-        props.onAuthExpired();
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast({ ok: false, text: `缓存失败：${msg}` });
-    } finally {
-      setCacheDownloading(false);
+    if (startCacheDownload({
+      aid: rootAid, title, coverUrl, album, chapters: chapters.slice(startIndex), single: isSingle,
+      cookies: props.session.cookies, onAuthExpired: props.onAuthExpired,
+    })) {
+      setCacheChoice(null);
     }
-  }, [album, chapters, coverUrl, props.onAuthExpired, props.session.cookies, rootAid, showToast]);
+  }
+
+  function openCache() {
+    if (isSingle) {
+      cacheFrom(0);
+    } else {
+      setCacheChoice(showingCacheChoice ? null : { aid: rootAid, chapterId: toNavigationId(chapters[0]?.id) });
+    }
+  }
 
   const sendComment = useCallback(async () => {
     const text = commentInput.trim();
@@ -811,9 +736,9 @@ export default function ComicDetailPage(props: {
             <DetailHeaderAction
               icon={Download}
               label="一键缓存"
-              busy={cacheDownloading}
-              disabled={!album || !chapters.length}
-              onClick={cacheAll}
+              busy={cacheActive && cacheJob?.aid === rootAid}
+              disabled={!album || !chapters.length || cacheActive}
+              onClick={openCache}
             />
           </div>
         </header>
@@ -824,14 +749,50 @@ export default function ComicDetailPage(props: {
           </div>
         ) : null}
 
-        {cacheDownloading && cacheProgress ? (
-          <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
-            {cacheProgress.total > 0
-              ? `正在缓存：${cacheProgress.done}/${cacheProgress.total}`
-              : "正在准备缓存..."}
-            {cacheProgress.failed ? ` · 失败 ${cacheProgress.failed}` : ""}
-          </div>
-        ) : null}
+        {showingCacheChoice && selectedCacheChapter && (
+          <form
+            aria-label="选择缓存范围"
+            className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-line bg-panel p-3 shadow-sm sm:p-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              cacheFrom(Math.max(selectedCacheIndex, 0));
+            }}
+          >
+            <div className="min-w-0 flex-1 basis-full space-y-1.5 sm:basis-auto">
+              <label htmlFor="cache-start-chapter" className="block text-sm font-medium text-ink">从哪一话开始缓存</label>
+              <select
+                id="cache-start-chapter"
+                aria-describedby="cache-selected-range"
+                className="w-full rounded-md border border-line bg-panel p-2 text-sm text-ink"
+                value={toNavigationId(selectedCacheChapter.id)}
+                onChange={(event) => setCacheChoice({ aid: rootAid, chapterId: event.target.value })}
+              >
+                {chapters.map((chapter) => (
+                  <option key={toNavigationId(chapter.id)} value={toNavigationId(chapter.id)}>
+                    {formatChapterTitle(chapter)}
+                  </option>
+                ))}
+              </select>
+              <p id="cache-selected-range" className="text-xs text-ink-muted">
+                到最后一话，共 {chapters.length - Math.max(selectedCacheIndex, 0)} 话
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" className="rounded-md border border-line px-3 py-2 text-sm hover:bg-subtle" onClick={() => setCacheChoice(null)}>
+                取消
+              </button>
+              <button type="submit" className="rounded-md bg-control px-3 py-2 text-sm font-medium text-on-control hover:bg-control-hover">
+                开始缓存
+              </button>
+            </div>
+          </form>
+        )}
+        {cacheJob?.aid === rootAid && !showingCacheChoice && <CacheDownloadPanel job={cacheJob} />}
+        {cacheActive && cacheJob?.aid !== rootAid && (
+          <p className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted">
+            另一本漫画正在缓存。<Link className="text-link hover:underline" to="/home/settings">查看缓存任务</Link>
+          </p>
+        )}
 
         {loading ? (
           <div className="rounded-lg border border-line bg-panel p-3 text-sm text-ink-muted shadow-sm">
