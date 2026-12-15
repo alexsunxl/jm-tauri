@@ -23,31 +23,12 @@ import {
   toNavigationId,
 } from "../reading/navigation";
 import type { ReadingTarget } from "../reading/navigation";
+import { loadReadingAlbum, resumeChapter } from "../reading/album";
 import Loading from "../components/Loading";
 import CoverImage from "../components/CoverImage";
 import { onlineTagError, useOnlineFavoriteTags } from "../favorites/onlineTags";
 import CacheDownloadPanel from "../cache/CacheDownloadPanel";
 import { useCacheDownloads } from "../cache/CacheDownloads";
-
-type Album = {
-  id: string | number;
-  series_id?: string | number;
-  name?: string;
-  author?: unknown;
-  tags?: string[];
-  description?: string;
-  is_favorite?: boolean;
-  likes?: number | string;
-  total_views?: number | string;
-  total_photos?: number | string;
-  comment_total?: number | string;
-  images?: unknown[];
-  series?: Array<{
-    id: string | number;
-    sort?: string | number;
-    name?: string;
-  }>;
-};
 
 type ComicExtraEntry = {
   id: string;
@@ -59,20 +40,6 @@ function positivePageCount(value: number | string | null | undefined): number | 
   const count = typeof value === "string" ? Number(value) : value;
   return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null;
 }
-
-type OfflineChapterMeta = {
-  chapter?: unknown | null;
-  scrambleId?: number | null;
-  segmentNums?: number[];
-  updatedAt?: number;
-};
-
-type OfflineCacheMeta = {
-  aid: string;
-  album?: unknown | null;
-  chapters?: Record<string, OfflineChapterMeta>;
-  updatedAt?: number;
-};
 
 type CommentExpInfo = {
   level_name?: unknown;
@@ -280,7 +247,6 @@ export default function ComicDetailPage(props: {
   const [toggleBusy, setToggleBusy] = useState(false);
   const [localFavBusy, setLocalFavBusy] = useState(false);
   const [isLocalFav, setIsLocalFav] = useState(false);
-  const [usingOfflineAlbum, setUsingOfflineAlbum] = useState(false);
   const [progress, setProgress] = useState<ReadProgress | null>(() => getReadProgress(props.aid));
   const [comicPageCount, setComicPageCount] = useState<number | null>(null);
   const [comicPageLoading, setComicPageLoading] = useState(false);
@@ -301,31 +267,7 @@ export default function ComicDetailPage(props: {
     mutate,
   } = useSWR(
     ["album", props.aid, props.session.cookies],
-    async ([, aid, cookies]) => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const cacheAid = String(aid);
-      try {
-        const raw = await invoke<unknown>("api_album", { id: aid, cookies });
-        setUsingOfflineAlbum(false);
-        const work = createReadingWork(raw as Album, cacheAid);
-        void invoke("api_read_offline_cache_upsert_album", {
-          aid: work.workId || cacheAid,
-          album: raw,
-        }).catch(() => {
-          // ignore offline metadata write failures
-        });
-        return raw;
-      } catch (e) {
-        const cached = await invoke<OfflineCacheMeta | null>("api_read_offline_cache_get", {
-          aid: cacheAid,
-        }).catch(() => null);
-        if (cached?.album) {
-          setUsingOfflineAlbum(true);
-          return cached.album;
-        }
-        throw e;
-      }
-    },
+    ([, aid, cookies]) => loadReadingAlbum(aid, cookies),
     {
       revalidateOnFocus: false,
       onError: (err) => {
@@ -335,8 +277,9 @@ export default function ComicDetailPage(props: {
       },
     },
   );
-  const album = (albumData as Album) ?? null;
-  const readingWork = useMemo(() => createReadingWork(album, props.aid), [album, props.aid]);
+  const album = albumData?.album ?? null;
+  const usingOfflineAlbum = Boolean(albumData?.work.offline);
+  const readingWork = useMemo(() => albumData?.work ?? createReadingWork(null, props.aid), [albumData, props.aid]);
   const rootAid = readingWork.workId || props.aid;
   const chapters = readingWork.chapters;
   const isSingle = Boolean(album) && readingWork.kind === "single";
@@ -375,7 +318,6 @@ export default function ComicDetailPage(props: {
   );
 
   useEffect(() => {
-    setUsingOfflineAlbum(false);
     setProgress(getReadProgress(props.aid));
   }, [props.aid]);
 
@@ -410,13 +352,13 @@ export default function ComicDetailPage(props: {
   const tags = useMemo(() => Array.isArray(album?.tags)
     ? [...new Set(album.tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean))]
     : [], [album]);
-  const onlineTags = useOnlineFavoriteTags(props.session, tags.length > 0);
+  const onlineTags = useOnlineFavoriteTags(props.session, !usingOfflineAlbum && tags.length > 0);
   const favoritesByTag = new Set(onlineTags.tags?.map(({ tag }) => tag));
   const singleChapterId = useMemo(() => {
     if (!isSingle) return "";
     return toNavigationId(chapters[0]?.id) || rootAid;
   }, [chapters, isSingle, rootAid]);
-  const albumPageCount = positivePageCount(album?.total_photos);
+  const albumPageCount = positivePageCount(album?.total_photos) ?? albumData?.pageCounts?.get(singleChapterId) ?? null;
   const errorText =
     albumError && !isAuthExpiredError(albumError)
       ? albumError instanceof Error
@@ -502,6 +444,7 @@ export default function ComicDetailPage(props: {
           setComicPageCount(cachedCount);
           return;
         }
+        if (usingOfflineAlbum) return;
         const count = await invoke<number | null>("api_comic_page_count", {
           id: rootAid,
           chapterId: singleChapterId,
@@ -519,7 +462,7 @@ export default function ComicDetailPage(props: {
     return () => {
       cancelled = true;
     };
-  }, [albumPageCount, isSingle, props.session.cookies, rootAid, singleChapterId]);
+  }, [albumPageCount, isSingle, props.session.cookies, rootAid, singleChapterId, usingOfflineAlbum]);
 
   const openChapter = useCallback(
     (chapter: (typeof chapters)[number], startPage = 1) => {
@@ -535,16 +478,11 @@ export default function ComicDetailPage(props: {
     return chapters.find((chapter) => toNavigationId(chapter.id) === progress.chapterId) ?? null;
   }, [chapters, progress?.chapterId]);
 
-  const jumpToProgress = useCallback(() => {
-    if (!progressChapter) return;
-    openChapter(progressChapter, progress?.pageIndex ?? 1);
-  }, [openChapter, progress?.pageIndex, progressChapter]);
-
   const startOrResumeReading = useCallback(() => {
-    const chapter = progressChapter ?? chapters[0];
-    if (!chapter) return;
-    openChapter(chapter, progressChapter ? progress?.pageIndex ?? 1 : 1);
-  }, [chapters, openChapter, progress?.pageIndex, progressChapter]);
+    if (!albumData) return;
+    const { chapter, page } = resumeChapter(albumData, progress);
+    if (chapter) openChapter(chapter, page);
+  }, [albumData, openChapter, progress]);
 
   const clearProgress = useCallback(() => {
     try {
@@ -715,7 +653,7 @@ export default function ComicDetailPage(props: {
               onClick={startOrResumeReading}
             >
               <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {progressChapter ? "继续阅读" : !album || isSingle ? "阅读" : "从第1话开始"}
+              {progressChapter ? "继续阅读" : !album || isSingle || usingOfflineAlbum ? "阅读" : "从第1话开始"}
             </Button>
             <DetailHeaderAction
               icon={Bookmark}
@@ -819,8 +757,8 @@ export default function ComicDetailPage(props: {
                     <button
                       type="button"
                       className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle disabled:opacity-60"
-                      onClick={jumpToProgress}
-                      disabled={!progress?.chapterId}
+                      onClick={startOrResumeReading}
+                      disabled={!progressChapter}
                     >
                       继续阅读
                     </button>

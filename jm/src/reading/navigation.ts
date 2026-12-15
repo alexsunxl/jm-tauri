@@ -8,6 +8,8 @@ export type ReadingWorkKind = "single" | "multi";
 
 export type ReadingWork = {
   workId: string;
+  offline?: boolean;
+  author?: string;
   requestedAid: string;
   albumId?: string;
   seriesId?: string;
@@ -28,6 +30,7 @@ type AlbumNavigationData = {
   id?: unknown;
   series_id?: unknown;
   name?: unknown;
+  author?: unknown;
   tags?: unknown;
   series?: unknown;
 };
@@ -87,6 +90,15 @@ export function normalizeChapters(value: unknown, fallbackId = ""): ChapterNavIt
   return chapters.map(({ sourceIndex: _sourceIndex, ...chapter }) => chapter);
 }
 
+function toAuthorText(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return String(v);
+  if (Array.isArray(v)) {
+    return v.map((x) => toAuthorText(x)).filter(Boolean).join(", ");
+  }
+  return "";
+}
+
 export function createReadingWork(
   album: AlbumNavigationData | null | undefined,
   requestedAid: string,
@@ -129,6 +141,7 @@ export function createReadingWork(
     albumId: albumId || undefined,
     seriesId: seriesId || undefined,
     title: title || undefined,
+    author: toAuthorText(album?.author) || undefined,
     tags,
     kind,
     chapters,
@@ -162,16 +175,18 @@ export function normalizeReadingWork(
   const raw = value as Partial<ReadingWork>;
   const requestedAid = toNavigationId(raw.requestedAid) || fallbackAid;
   const workId = toNavigationId(raw.workId) || fallbackAid;
-  return createReadingWork(
+  const work = createReadingWork(
     {
       id: toNavigationId(raw.albumId) || workId,
       series_id: toNavigationId(raw.seriesId) || workId,
+      author: raw.author,
       name: typeof raw.title === "string" ? raw.title : undefined,
       tags: Array.isArray(raw.tags) ? raw.tags : [],
       series: Array.isArray(raw.chapters) ? raw.chapters : fallbackChapters,
     },
     requestedAid,
   );
+  return { ...work, offline: raw.offline === true };
 }
 
 export function formatChapterTitle(chapter: ChapterNavItem): string {

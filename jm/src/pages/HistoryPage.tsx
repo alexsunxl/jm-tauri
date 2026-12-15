@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import useSWR from "swr";
 
 import type { Session } from "../auth/session";
+import { openReaderFromList } from "../reading/album";
+import type { OpenReader } from "../reading/album";
 import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import ListViewToggle from "../components/ListViewToggle";
@@ -184,13 +186,7 @@ export default function HistoryPage(props: {
   session: Session | null;
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
-  onOpenReader: (
-    aid: string,
-    chapterId: string,
-    chapterTitle: string,
-    chapters: Array<{ id: string | number; sort?: string | number; name?: string }>,
-    startPage?: number,
-  ) => void;
+  onOpenReader: OpenReader;
 }) {
   const viewKey = "jm_view_history";
   const [viewMode, setViewMode] = useState<"list" | "card">(() => {
@@ -311,49 +307,13 @@ export default function HistoryPage(props: {
     return Math.max(1, historyPage);
   }, [historyPage, serverRows.length, total]);
 
-  const formatChapterTitle = (c: { id: string | number; sort?: string | number; name?: string }) =>
-    `第${c.sort ?? "?"}话${c.name ? `：${c.name}` : ""}`;
-
-  const openReaderFromRow = (row: HistoryRow) => {
-    const session = props.session;
-    if (!session || !hasLogin) {
-      showToast({ ok: false, text: "未登录：请先登录后再阅读" });
-      return;
+  const openReaderFromRow = async (row: HistoryRow) => {
+    try {
+      await openReaderFromList(row.aid, props.session, row.progress, props.onOpenReader);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      showToast({ ok: false, text: `读取漫画信息失败：${msg}` });
     }
-    void (async () => {
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const raw = await invoke<any>("api_album", {
-          id: row.aid,
-          cookies: session.cookies,
-        });
-        const series = Array.isArray(raw?.series) ? raw.series : [];
-        const chapters =
-          series.length > 0
-            ? [...series].sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))
-            : [
-                {
-                  id: raw?.id ?? row.aid,
-                  sort: 1,
-                  name: "",
-                },
-              ];
-
-        const first = chapters[0];
-        const target =
-          row.progress?.chapterId != null
-            ? chapters.find((c) => String(c.id) === String(row.progress?.chapterId))
-            : null;
-        const chosen = target ?? first ?? { id: row.aid, sort: 1, name: "" };
-        const chapterId = String(chosen.id ?? row.aid);
-        const chapterTitle = formatChapterTitle(chosen);
-        const startPage = target ? row.progress?.pageIndex ?? 1 : 1;
-        props.onOpenReader(row.aid, chapterId, chapterTitle, chapters, startPage);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        showToast({ ok: false, text: `读取漫画信息失败：${msg}` });
-      }
-    })();
   };
 
   return (

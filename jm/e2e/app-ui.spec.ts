@@ -377,12 +377,18 @@ test("continuous reader restores the target position before preloading the next 
     (window as any).__mockInvokeCalls.some((call: any) =>
       call.cmd === "api_image_descramble_file" && call.args.url.includes("/photos/33/")),
   )).toBe(true);
-  const topBeforeNextImage = await current.evaluate((node) => node.getBoundingClientRect().top);
+  // Images before p7 can finish after the next chapter starts. The section's
+  // height may change, but the page being read must remain at the same position.
+  const restored = current.getByAltText("p7", { exact: true });
+  const topBeforeNextImage = await restored.evaluate((node) => node.getBoundingClientRect().top);
+  expect(Math.abs(topBeforeNextImage)).toBeLessThan(2);
   await page.evaluate(() => (window as any).__mockReleaseChapterImages("33"));
   await expect(page.locator('[data-reading-chapter="33"]').getByAltText("p1")).toHaveCount(1);
   await expect(current).toHaveAttribute("data-reading-active", "true");
   await expect(page.locator('[data-reading-chapter="11"]')).toHaveCount(0);
-  expect(await current.evaluate((node) => node.getBoundingClientRect().top)).toBe(topBeforeNextImage);
+  await expect(current.getByAltText("p1", { exact: true })).toHaveCount(1);
+  await expect.poll(() => restored.evaluate((node) => node.getBoundingClientRect().top)).toBe(topBeforeNextImage);
+  await expect(page.getByText("7/40", { exact: true })).toBeVisible();
 });
 
 test("continuous reader preloads and keeps adjacent chapters scrollable both ways", async ({ page }) => {

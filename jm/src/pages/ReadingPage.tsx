@@ -10,9 +10,12 @@ import { useToast } from "../components/Toast";
 import { upsertReadProgress } from "../reading/progress";
 import type { ReadProgress } from "../reading/progress";
 import { formatChapterTitle, toNavigationId } from "../reading/navigation";
-import type { ChapterNavItem } from "../reading/navigation";
+import type { ChapterNavItem, ReadingWork } from "../reading/navigation";
+import { loadReadingAlbum } from "../reading/album";
 import { getReaderTransferSpeed, ReaderLoadGovernor, READER_TRANSFER_SPEED_STALE_MS } from "../reading/loadGovernor";
 import type { ReaderNetworkProgress } from "../reading/loadGovernor";
+import { nextPages } from "../reading/pageQueue";
+import type { PageViewport } from "../reading/pageQueue";
 import PageDownloadRing from "../reading/PageDownloadRing";
 import type { PageTransfer } from "../reading/PageDownloadRing";
 import ReadingPageMenu from "./ReadingPageMenu";
@@ -36,17 +39,16 @@ type LoadInfoStats = {
   errors: number;
 };
 
-type ProcessedMap = Record<number, { url?: string; error?: string; retries?: number }>;
+type ProcessedMap = Record<number, { url?: string; error?: string; retries?: number; refresh?: boolean }>;
 type PageTransfers = Partial<Record<number, PageTransfer>>;
 
 type Ref<T> = { current: T };
 
 type ReadingSchedulerProps = {
   aid: string;
+  cacheOnly: boolean;
   startPage?: number;
-  currentPage: number;
-  visibleStart: number;
-  visibleEnd: number;
+  viewport: PageViewport | null;
   images: ReadImage[];
   segmentNums: number[] | null;
   processedRef: Ref<ProcessedMap>;
@@ -284,54 +286,28 @@ const ReadingScheduler = memo(function ReadingScheduler(props: ReadingSchedulerP
 
     const currentSegs = segmentNumsRef.current;
     const currentImages = imagesRef.current;
-    props.loadGovernor.setDemand(
-      ownerRef.current,
-      props.foreground,
-      currentImages.some((_, index) => {
-        const image = props.processedRef.current[index];
-        return !image?.url && !image?.error;
-      }),
-    );
-    if (!currentSegs?.length || currentImages.length === 0) return;
-    if (currentSegs.length !== currentImages.length) return;
-    if (inFlight.current.size >= maxConcurrency) return;
-
-    const total = currentImages.length;
-    let page = props.currentPage;
-    if (page <= 1 && (props.startPage ?? 1) > 1) {
-      page = props.startPage ?? 1;
+    if (!currentSegs?.length || currentSegs.length !== currentImages.length) {
+      props.loadGovernor.setDemand(ownerRef.current, undefined);
+      return;
     }
-    page = Math.min(total, Math.max(1, page));
-    const cur = page - 1;
-
-    const gen = props.genRef.current;
-    const available = maxConcurrency - inFlight.current.size;
-    const startNow: number[] = [];
-    const visibleStart = Math.max(0, Math.min(total, props.visibleStart));
-    const visibleEnd = Math.max(visibleStart, Math.min(total, props.visibleEnd));
-    const consider = (idx: number) => {
-      if (startNow.length >= available) return;
-      if (idx < 0 || idx >= total) return;
-      const done = props.processedRef.current[idx];
-      if (done?.url || done?.error) return;
-      if (inFlight.current.has(idx)) return;
-      if (startNow.includes(idx)) return;
-      startNow.push(idx);
+    const initial = Math.min(currentImages.length - 1, Math.max(0, (props.startPage ?? 1) - 1));
+    const viewport = props.viewport ?? {
+      start: initial, end: props.foreground ? initial + 1 : initial, reverse: false,
     };
-    for (let i = visibleStart; i < visibleEnd && startNow.length < available; i += 1) {
-      consider(i);
-    }
-    for (let i = cur; i < total && startNow.length < available; i += 1) {
-      consider(i);
-    }
-    for (let i = cur - 1; i >= 0 && startNow.length < available; i -= 1) {
-      consider(i);
-    }
-    if (!startNow.length) return;
-
-    for (const idx of startNow) {
+    const available = maxConcurrency - inFlight.current.size;
+    const pages = nextPages(
+      currentImages.length, viewport, props.foreground, Math.max(1, available),
+      (index) => {
+        const page = props.processedRef.current[index];
+        return !page?.url && !page?.error && !inFlight.current.has(index);
+      },
+    );
+    props.loadGovernor.setDemand(ownerRef.current, pages[0]?.priority);
+    if (available <= 0) return;
+    const gen = props.genRef.current;
+    for (const { index: idx, priority } of pages) {
       const requestId = `${props.readKeyRef.current}:${gen}:${idx}`;
-      if (!props.loadGovernor.tryAcquire(requestId, props.foreground, configuredMax, performance.now())) break;
+      if (!props.loadGovernor.tryAcquire(requestId, priority, configuredMax, performance.now())) break;
       inFlight.current.add(idx);
       emitInflight();
       (async () => {
@@ -373,39 +349,39 @@ const ReadingScheduler = memo(function ReadingScheduler(props: ReadingSchedulerP
               }, READER_TRANSFER_SPEED_STALE_MS);
             }
           });
+          const previous = props.processedRef.current[idx];
           const fileOrUrl = await invoke<string>("api_image_descramble_file", {
             url: img.url,
             num,
             aid: props.aid,
             readKey: props.readKeyRef.current,
+            forceRefresh: previous?.refresh === true,
+            cacheOnly: props.cacheOnly || navigator.onLine === false,
             onNetworkProgress,
           });
           if (props.leavingRef.current) return;
           if (gen !== props.genRef.current) return;
-          const objectUrl = fileOrUrl.startsWith("http")
+          const src = fileOrUrl.startsWith("http")
             ? fileOrUrl
             : convertFileSrc(fileOrUrl, "jmcache");
+          const objectUrl = previous?.refresh && !src.startsWith("data:") && !src.startsWith("blob:")
+            ? src + (src.includes("?") ? "&" : "?") + "refresh=" + Date.now()
+            : src;
           const prevUrl = props.objectUrlsByIndex.current.get(idx);
           if (prevUrl?.startsWith("blob:")) URL.revokeObjectURL(prevUrl);
           props.objectUrlsByIndex.current.set(idx, objectUrl);
-          const retries = props.processedRef.current[idx]?.retries;
-          props.processedRef.current = {
-            ...props.processedRef.current,
-            [idx]: { url: objectUrl, retries },
-          };
-          props.setProcessed((prev) => ({ ...prev, [idx]: { url: objectUrl, retries } }));
+          const result = { ...previous, url: objectUrl };
+          props.processedRef.current = { ...props.processedRef.current, [idx]: result };
+          props.setProcessed((prev) => ({ ...prev, [idx]: result }));
           shouldRampUp = true;
         } catch (e) {
           if (gen !== props.genRef.current) return;
           const msg = e instanceof Error ? e.message : String(e);
           if (msg === "cancelled") return;
           needBackoff = true;
-          const retries = props.processedRef.current[idx]?.retries ?? 0;
-          props.processedRef.current = {
-            ...props.processedRef.current,
-            [idx]: { error: msg, retries },
-          };
-          props.setProcessed((prev) => ({ ...prev, [idx]: { error: msg, retries } }));
+          const result = { ...props.processedRef.current[idx], error: msg };
+          props.processedRef.current = { ...props.processedRef.current, [idx]: result };
+          props.setProcessed((prev) => ({ ...prev, [idx]: result }));
         } finally {
           settled = true;
           window.clearTimeout(speedTimer);
@@ -431,7 +407,8 @@ const ReadingScheduler = memo(function ReadingScheduler(props: ReadingSchedulerP
     increaseRampLimit,
     props.aid,
     props.foreground,
-    props.currentPage,
+    props.cacheOnly,
+    props.viewport,
     props.genRef,
     props.leavingRef,
     props.loadGovernor,
@@ -440,8 +417,6 @@ const ReadingScheduler = memo(function ReadingScheduler(props: ReadingSchedulerP
     props.onTransferChange,
     props.processedRef,
     props.readKeyRef,
-    props.visibleEnd,
-    props.visibleStart,
     props.setProcessed,
     props.startPage,
     schedulePump,
@@ -468,7 +443,7 @@ const ReadingScheduler = memo(function ReadingScheduler(props: ReadingSchedulerP
     schedulePump,
     props.segmentNums,
     props.images.length,
-    props.currentPage,
+    props.viewport,
     props.startPage,
     props.requestToken,
     props.foreground,
@@ -523,8 +498,8 @@ type ReadingImageListProps = {
   transfers: PageTransfers;
   pageIndexRef: Ref<number | null>;
   onRetry: (index: number) => void;
-  onPageChange: (page: number) => void;
-  onWindowChange: (start: number, end: number) => void;
+  onDecodeError: (index: number, url: string) => void;
+  onViewportChange: (viewport: PageViewport | null) => void;
   onActivePage: (page: number, total: number) => void;
   onPreloadReady: () => void;
 };
@@ -533,6 +508,7 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
   const {
     listRef,
     windowRange,
+    viewport,
     currentPage,
     itemBaseHeights,
     setItemBaseHeights,
@@ -554,13 +530,9 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
     resetKey: props.chapterId,
   });
 
-  useEffect(() => {
-    props.onPageChange(currentPage);
-  }, [currentPage, props.onPageChange]);
-
-  useEffect(() => {
-    props.onWindowChange(windowRange.start, windowRange.end);
-  }, [props.onWindowChange, windowRange.end, windowRange.start]);
+  useLayoutEffect(() => {
+    props.onViewportChange(viewport);
+  }, [props.onViewportChange, viewport]);
 
   useEffect(() => {
     if (isViewportActive) props.onActivePage(currentPage, props.images.length);
@@ -576,14 +548,30 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
     return () => cancelAnimationFrame(frame);
   }, [preloadReady, props.onPreloadReady]);
 
+  // Backfilled images above the restored page can change the height of the list.
+  // Anchor the visible page, accounting for any scrolling already done by the WebView.
+  const pendingMeasure = useRef<{ index: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = pendingMeasure.current;
+    pendingMeasure.current = null;
+    if (!anchor || !listRef.current || anchor.index !== viewport?.start) return;
+    const delta = listRef.current.getBoundingClientRect().top + heightPrefix[anchor.index] - anchor.top;
+    if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: "instant" });
+  }, [heightPrefix, listRef, viewport]);
+
   const handleMeasured = useCallback(
     (index: number, height: number) => {
+      if (isViewportActive && viewport && index < viewport.start && listRef.current &&
+          itemBaseHeights[index] !== height && !pendingMeasure.current) {
+        pendingMeasure.current = {
+          index: viewport.start,
+          top: listRef.current.getBoundingClientRect().top + heightPrefix[viewport.start],
+        };
+      }
       setItemBaseHeights((prev) => (prev[index] === height ? prev : { ...prev, [index]: height }));
     },
-    [setItemBaseHeights],
+    [heightPrefix, isViewportActive, itemBaseHeights, listRef, setItemBaseHeights, viewport],
   );
-
-  const handleVisible = useCallback((_index: number) => {}, []);
 
   return (
     <div className="flex flex-col">
@@ -604,8 +592,8 @@ const ReadingImageList = memo(function ReadingImageList(props: ReadingImageListP
                 alt={`p${idx + 1}`}
                 index={idx}
                 height={height}
-                onVisible={handleVisible}
                 onRetry={props.onRetry}
+                onDecodeError={props.onDecodeError}
                 onMeasured={handleMeasured}
                 processedUrl={props.processed[idx]?.url}
                 error={props.processed[idx]?.error}
@@ -630,15 +618,6 @@ function isEditingKeyTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
   return ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
-}
-
-function toAuthorText(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (typeof v === "number") return String(v);
-  if (Array.isArray(v)) {
-    return v.map((x) => toAuthorText(x)).filter(Boolean).join(", ");
-  }
-  return "";
 }
 
 function getLocalImageScaleKey(aid: string) {
@@ -690,8 +669,8 @@ const ProcessedImage = memo(function ProcessedImage(props: {
   alt: string;
   index: number;
   height: number;
-  onVisible: (index: number) => void;
   onRetry: (index: number) => void;
+  onDecodeError: (index: number, url: string) => void;
   onMeasured: (index: number, height: number) => void;
   processedUrl?: string;
   error?: string;
@@ -704,21 +683,6 @@ const ProcessedImage = memo(function ProcessedImage(props: {
     ? "relative w-full overflow-hidden rounded-md border border-line bg-panel"
     : "relative w-full overflow-hidden bg-panel";
   const containerStyle = { height: `${props.height}px` };
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) props.onVisible(props.index);
-        }
-      },
-      { root: null, rootMargin: "1200px 0px", threshold: 0.01 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [props.index, props.onVisible]);
 
   if (props.error) {
     const retryCount = props.retries ?? 0;
@@ -741,7 +705,8 @@ const ProcessedImage = memo(function ProcessedImage(props: {
     );
   }
 
-  if (!props.processedUrl) {
+  const url = props.processedUrl;
+  if (!url) {
     return (
       <div
         ref={ref}
@@ -760,12 +725,13 @@ const ProcessedImage = memo(function ProcessedImage(props: {
   return (
     <div ref={ref} className={containerClass} style={containerStyle}>
       <img
-        src={props.processedUrl}
+        src={url}
         loading="lazy"
         className="h-full w-full object-contain"
         alt={props.alt}
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
+        onError={() => props.onDecodeError(props.index, url)}
         onLoad={(e) => {
           const img = e.currentTarget;
           if (img.naturalWidth && img.naturalHeight) {
@@ -916,7 +882,8 @@ function useLoadInfoStats(
 function useChapterLoad(params: {
   aid: string;
   chapterId: string;
-  cookies: Session["cookies"];
+  cookies?: Session["cookies"];
+  offline?: boolean;
 }) {
   const [chapter, setChapter] = useState<Chapter | null>(null);
   const [loading, setLoading] = useState(false);
@@ -932,7 +899,24 @@ function useChapterLoad(params: {
     const token = ++chapterLoadToken.current;
     setLoading(true);
     setLoadError("");
+    const cacheOnly = !params.cookies || navigator.onLine === false;
+    const preferCache = params.offline || cacheOnly;
+    const restore = async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const cached = await invoke<OfflineCacheMeta | null>("api_read_offline_cache_get", {
+        aid: params.aid,
+      }).catch(() => null);
+      if (token !== chapterLoadToken.current) return true;
+      const entry = cached?.chapters?.[params.chapterId];
+      if (!entry?.chapter || !chapterImagePaths(entry.chapter).length) return false;
+      setChapter(entry.chapter);
+      setScrambleId(entry.scrambleId ?? 220980);
+      setSegmentNums(entry.segmentNums?.length ? entry.segmentNums : null);
+      return true;
+    };
     try {
+      if (preferCache && (await restore())) return;
+      if (cacheOnly) throw new Error("当前章节没有可用的离线缓存");
       const { invoke } = await import("@tauri-apps/api/core");
       const [raw, scramble] = await Promise.all([
         invoke<Chapter>("api_chapter", {
@@ -963,22 +947,7 @@ function useChapterLoad(params: {
       });
     } catch (e) {
       if (token !== chapterLoadToken.current) return;
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const cached = await invoke<OfflineCacheMeta | null>("api_read_offline_cache_get", {
-          aid: params.aid,
-        });
-        if (token !== chapterLoadToken.current) return;
-        const cachedChapter = cached?.chapters?.[params.chapterId];
-        if (cachedChapter?.chapter && chapterImagePaths(cachedChapter.chapter).length > 0) {
-          setChapter(cachedChapter.chapter);
-          setScrambleId(cachedChapter.scrambleId ?? 220980);
-          setSegmentNums(cachedChapter.segmentNums?.length ? cachedChapter.segmentNums : null);
-          return;
-        }
-      } catch {
-        // fall through to the original error
-      }
+      if (!preferCache && (await restore())) return;
       if (token !== chapterLoadToken.current) return;
       const msg = e instanceof Error ? e.message : String(e);
       setLoadError(msg || "无法读取章节");
@@ -988,7 +957,7 @@ function useChapterLoad(params: {
     } finally {
       if (token === chapterLoadToken.current) setLoading(false);
     }
-  }, [params.aid, params.chapterId, params.cookies]);
+  }, [params.aid, params.chapterId, params.cookies, params.offline]);
 
   useEffect(() => {
     setChapter(null);
@@ -1060,6 +1029,7 @@ function useReadingWindow(params: {
     end: 0,
   }));
   const [currentPage, setCurrentPage] = useState(1);
+  const [viewport, setViewport] = useState<PageViewport | null>(null);
   const [isViewportActive, setIsViewportActive] = useState(false);
   const [itemBaseHeights, setItemBaseHeights] = useState<Record<number, number>>({});
   const savePageTimerRef = useRef<number | null>(null);
@@ -1082,6 +1052,7 @@ function useReadingWindow(params: {
   useEffect(() => {
     setItemBaseHeights({});
     setWindowRange({ start: 0, end: 0 });
+    setViewport(null);
     setCurrentPage(1);
     setIsViewportActive(false);
     viewportActiveRef.current = false;
@@ -1109,7 +1080,7 @@ function useReadingWindow(params: {
         const y = window.scrollY;
         const viewportH = window.innerHeight;
         const visibleTop = Math.max(0, y - listTop);
-        const visibleBottom = visibleTop + viewportH;
+        const visibleBottom = Math.max(0, y + viewportH - listTop);
         const listBottom = listTop + totalHeight;
         const viewportCenter = y + viewportH / 2;
         const active = viewportCenter >= listTop && viewportCenter < listBottom;
@@ -1132,7 +1103,14 @@ function useReadingWindow(params: {
         };
 
         const startIdx = findIndex(visibleTop);
-        const endIdx = findIndex(visibleBottom);
+        const endIdx = findIndex(Math.max(0, Math.ceil(visibleBottom) - 1));
+        const first = visibleTop >= totalHeight ? total : startIdx;
+        const after = visibleBottom <= 0 ? 0 : endIdx + 1;
+        setViewport((prev) => {
+          if (prev?.start === first && prev.end === after) return prev;
+          const reverse = prev && prev.start !== first ? first < prev.start : prev?.reverse ?? false;
+          return { start: first, end: after, reverse };
+        });
         let start = Math.max(0, startIdx - params.overscan);
         let end = Math.min(total, endIdx + params.overscan + 1);
         if (end <= start) end = Math.min(total, start + 1);
@@ -1216,6 +1194,7 @@ function useReadingWindow(params: {
   return {
     listRef,
     windowRange,
+    viewport,
     currentPage,
     itemBaseHeights,
     setItemBaseHeights,
@@ -1233,7 +1212,8 @@ type ReadingSegmentActivity = {
 };
 
 const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
-  session: Session;
+  session: Session | null;
+  offline?: boolean;
   aid: string;
   chapterItem: ChapterNavItem;
   startPage?: number;
@@ -1262,8 +1242,7 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
     inflightPages, inflightCount, inflightSet, transfers, handleInflightChange, handleTransferChange, resetInflight,
   } = useInflightTracker();
   const [pumpToken, setPumpToken] = useState(0);
-  const [visibleWindow, setVisibleWindow] = useState({ start: 0, end: 0 });
-  const [currentPage, setCurrentPage] = useState(1);
+  const [viewport, setViewport] = useState<PageViewport | null>(null);
 
   const chapterMeta = useMemo<ChapterMeta>(
     () => ({
@@ -1277,7 +1256,8 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
     useChapterLoad({
       aid: props.aid,
       chapterId,
-      cookies: props.session.cookies,
+      cookies: props.session?.cookies,
+      offline: props.offline,
     });
   const { loadInfoStats, errorCount } = useLoadInfoStats(processed, inflightCount, segmentNums);
 
@@ -1285,7 +1265,7 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
     if (props.active) setPumpToken((value) => value + 1);
   }, [props.active]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     processedRef.current = processed;
   }, [processed]);
 
@@ -1317,10 +1297,16 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
     };
   }, [chapterId, props.aid, resetInflight]);
 
-  const handleWindowChange = useCallback((start: number, end: number) => {
-    setVisibleWindow((prev) =>
-      prev.start === start && prev.end === end ? prev : { start, end },
-    );
+  const onDecodeError = useCallback((index: number, url: string) => {
+    const current = processedRef.current[index];
+    if (leavingRef.current || current?.url !== url) return;
+    // Retry through the normal queue once, then leave the manual retry action available.
+    const next = current.refresh
+      ? { ...current, url: undefined, error: "图片无法解码" }
+      : { refresh: true, retries: (current.retries ?? 0) + 1 };
+    processedRef.current = { ...processedRef.current, [index]: next };
+    setProcessed((prev) => ({ ...prev, [index]: next }));
+    if (!current.refresh) setPumpToken((value) => value + 1);
   }, []);
 
   const onRetry = useCallback((index: number) => {
@@ -1380,11 +1366,10 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
       ) : null}
 
       <ReadingScheduler
+        cacheOnly={!props.session}
         aid={props.aid}
         startPage={props.startPage}
-        currentPage={currentPage}
-        visibleStart={visibleWindow.start}
-        visibleEnd={visibleWindow.end}
+        viewport={viewport}
         images={images}
         segmentNums={segmentNums}
         processedRef={processedRef}
@@ -1455,8 +1440,8 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
         transfers={transfers}
         pageIndexRef={pageIndexRef}
         onRetry={onRetry}
-        onPageChange={setCurrentPage}
-        onWindowChange={handleWindowChange}
+        onDecodeError={onDecodeError}
+        onViewportChange={setViewport}
         onActivePage={handleActivePage}
         onPreloadReady={handlePreloadReady}
       />
@@ -1465,7 +1450,8 @@ const ReadingChapterSegment = memo(function ReadingChapterSegment(props: {
 });
 
 export default function ReadingPage(props: {
-  session: Session;
+  session: Session | null;
+  work: ReadingWork;
   aid: string;
   chapterId: string;
   chapterTitle: string;
@@ -1744,21 +1730,13 @@ export default function ReadingPage(props: {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (!rootAid) {
-        if (!cancelled) setAlbumMeta(null);
+      if (props.work.title || props.work.offline || !props.session) {
+        setAlbumMeta({ title: props.work.title ?? "", author: props.work.author ?? "" });
         return;
       }
       try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const raw = await invoke<any>("api_album", {
-          id: rootAid,
-          cookies: props.session.cookies,
-        });
-        if (cancelled) return;
-        setAlbumMeta({
-          title: typeof raw?.name === "string" ? raw.name : "",
-          author: toAuthorText(raw?.author),
-        });
+        const { work } = await loadReadingAlbum(rootAid, props.session.cookies);
+        if (!cancelled) setAlbumMeta({ title: work.title ?? "", author: work.author ?? "" });
       } catch {
         if (!cancelled) setAlbumMeta(null);
       }
@@ -1766,7 +1744,7 @@ export default function ReadingPage(props: {
     return () => {
       cancelled = true;
     };
-  }, [props.session.cookies, rootAid]);
+  }, [props.session, props.work.title, props.work.author, props.work.offline, rootAid]);
 
   const localFavTitle = useMemo(
     () => albumMeta?.title || "AID " + rootAid,
@@ -1960,6 +1938,7 @@ export default function ReadingPage(props: {
             <ReadingChapterSegment
               key={chapterId}
               session={props.session}
+              offline={props.work.offline}
               aid={props.aid}
               chapterItem={chapterItem}
               startPage={chapterId === props.chapterId ? props.startPage : undefined}

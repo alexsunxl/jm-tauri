@@ -2,6 +2,7 @@
 mod album_tags;
 mod api_domains;
 mod cover_cache;
+mod page_cache;
 mod reader_network;
 
 use reader_network::{cancelable, ReaderNetworkReporter};
@@ -209,6 +210,8 @@ struct ReadCacheOverview {
 #[serde(rename_all = "camelCase")]
 struct ReadOfflineCacheMeta {
     aid: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entry_ids: Vec<String>,
     #[serde(default)]
     album: Option<serde_json::Value>,
     #[serde(default)]
@@ -1187,7 +1190,11 @@ fn load_read_offline_meta<R: tauri::Runtime>(
     aid: &str,
 ) -> Result<Option<ReadOfflineCacheMeta>, String> {
     let path = read_offline_meta_path(app, aid)?;
-    let bytes = match std::fs::read(&path) {
+    read_offline_file(&path)
+}
+
+fn read_offline_file(path: &std::path::Path) -> Result<Option<ReadOfflineCacheMeta>, String> {
+    let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("read offline cache meta failed: {error}")),
@@ -1195,6 +1202,55 @@ fn load_read_offline_meta<R: tauri::Runtime>(
     let meta = serde_json::from_slice::<ReadOfflineCacheMeta>(&bytes)
         .map_err(|e| format!("decode offline cache meta failed: {e}"))?;
     Ok(Some(meta))
+}
+
+fn offline_album_matches(meta: &ReadOfflineCacheMeta, aid: &str) -> bool {
+    let Some(album) = &meta.album else {
+        return false;
+    };
+    let matches_id = |value: &serde_json::Value| match value {
+        serde_json::Value::String(id) => id.trim() == aid,
+        serde_json::Value::Number(id) => id.to_string() == aid,
+        _ => false,
+    };
+    meta.aid == aid
+        || meta.entry_ids.iter().any(|id| id == aid)
+        || meta.chapters.contains_key(aid)
+        || matches_id(&album["id"])
+        || matches_id(&album["series_id"])
+        || album["series"]
+            .as_array()
+            .is_some_and(|chapters| chapters.iter().any(|chapter| matches_id(&chapter["id"])))
+}
+
+// Only resolve aliases on a missed album lookup. Chapter reads and writes stay
+// scoped to their own directory, including for caches made before entryIds.
+fn find_offline_album(
+    read_dir: &std::path::Path,
+    aid: &str,
+) -> Result<Option<ReadOfflineCacheMeta>, String> {
+    let aid = aid.trim();
+    if aid.is_empty() || aid == "0" || aid.starts_with('.') || sanitize_path_component(aid) != aid {
+        return Err("invalid offline album id".into());
+    }
+    let direct = read_offline_file(&read_dir.join(aid).join("offline-meta.json"));
+    if matches!(&direct, Ok(Some(meta)) if meta.album.is_some()) {
+        return direct;
+    }
+    let Ok(entries) = std::fs::read_dir(read_dir) else {
+        return direct;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || entry.file_name() == aid {
+            continue;
+        }
+        if let Ok(Some(meta)) = read_offline_file(&entry.path().join("offline-meta.json")) {
+            if offline_album_matches(&meta, aid) {
+                return Ok(Some(meta));
+            }
+        }
+    }
+    direct
 }
 
 fn save_read_offline_meta<R: tauri::Runtime>(
@@ -2861,7 +2917,10 @@ mod tests {
         let chapter = serde_json::json!({ "id": 1496233, "series": [], "images": photos });
         assert_eq!(chapter_page_count(&chapter), Some(59));
         assert_eq!(chapter_page_count(&serde_json::json!({})), None);
-        assert_eq!(chapter_page_count(&serde_json::json!({ "images": [] })), None);
+        assert_eq!(
+            chapter_page_count(&serde_json::json!({ "images": [] })),
+            None
+        );
         assert_eq!(
             chapter_page_count(&serde_json::json!({ "images": [null, "  ", 0] })),
             None
@@ -2894,6 +2953,30 @@ mod tests {
         let remaining = read_cache_overview(&read).unwrap();
         assert_eq!(remaining.stats.total_bytes, 7);
         assert_eq!(remaining.items[0].aid, "456");
+    }
+
+    #[test]
+    fn offline_album_resolves_entries_and_chapters_without_copying_or_reviving_deleted_data() {
+        let root = tempfile::tempdir().unwrap();
+        let read = root.path();
+        let album = read.join("100");
+        std::fs::create_dir_all(&album).unwrap();
+        let path = album.join("offline-meta.json");
+        let mut meta = serde_json::json!({
+            "aid":"100", "album":{"id":"202","series_id":100,"series":[{"id":201},{"id":"202"}]},
+            "chapters":{"203":{"chapter":{"images":["p1.jpg"]}}}
+        });
+        std::fs::write(&path, meta.to_string()).unwrap();
+        for id in ["100", "201", "202", "203"] {
+            assert_eq!(find_offline_album(read, id).unwrap().unwrap().aid, "100");
+        }
+        assert!(find_offline_album(read, "20").unwrap().is_none());
+        meta["entryIds"] = serde_json::json!(["999"]);
+        std::fs::write(&path, meta.to_string()).unwrap();
+        assert_eq!(find_offline_album(read, "999").unwrap().unwrap().aid, "100");
+        assert_eq!(std::fs::read_dir(read).unwrap().count(), 1);
+        remove_read_cache_dir(read, "100").unwrap();
+        assert!(find_offline_album(read, "201").unwrap().is_none());
     }
 
     const TEST_CHAPTER_PATH: &str = "chapter/?comicName=&skip=&id=1496233";
@@ -3752,8 +3835,15 @@ async fn api_read_cache_stats(app: tauri::AppHandle) -> Result<ReadCacheStats, S
 async fn api_read_offline_cache_get(
     app: tauri::AppHandle,
     aid: String,
+    resolve_album: Option<bool>,
 ) -> Result<Option<ReadOfflineCacheMeta>, String> {
-    run_cache_disk_task(move || load_read_offline_meta(&app, &aid)).await
+    run_cache_disk_task(move || {
+        if resolve_album.unwrap_or(false) {
+            return find_offline_album(&resolve_read_cache_dir(&app)?.join("read"), &aid);
+        }
+        load_read_offline_meta(&app, &aid)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3761,12 +3851,20 @@ async fn api_read_offline_cache_upsert_album(
     app: tauri::AppHandle,
     aid: String,
     album: serde_json::Value,
+    entry_aid: Option<String>,
 ) -> Result<(), String> {
     run_cache_disk_task(move || {
         if let Ok(cache) = album_tags::AlbumTagCache::open() {
             let _ = cache.store_album(&aid, &album, now_unix_ms());
         }
-        update_read_offline_meta(&app, &aid, |meta| meta.album = Some(album))
+        update_read_offline_meta(&app, &aid, |meta| {
+            if let Some(id) = entry_aid.filter(|id| !id.is_empty() && id != &meta.aid) {
+                if !meta.entry_ids.contains(&id) {
+                    meta.entry_ids.push(id);
+                }
+            }
+            meta.album = Some(album);
+        })
     })
     .await
 }
@@ -4729,7 +4827,7 @@ fn descramble_image_bytes_with_cancel(
 ) -> Result<(Vec<u8>, ImageFormat), String> {
     let started = Instant::now();
     if num <= 1 {
-        let fmt = image::guess_format(bytes).unwrap_or(ImageFormat::Jpeg);
+        let fmt = page_cache::validate(bytes)?;
         return Ok((bytes.to_vec(), fmt));
     }
 
@@ -5216,6 +5314,8 @@ async fn api_image_descramble_file(
     num: i64,
     aid: Option<String>,
     read_key: Option<String>,
+    force_refresh: Option<bool>,
+    cache_only: Option<bool>,
     on_network_progress: Option<tauri::ipc::JavaScriptChannelId>,
     registry: tauri::State<'_, CancelRegistry>,
 ) -> Result<String, String> {
@@ -5248,32 +5348,21 @@ async fn api_image_descramble_file(
         Some(a) => base_dir.join("read").join(sanitize_path_component(a)),
         None => base_dir.join("read").join("unknown"),
     };
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("mkdir failed: {e}"))?;
-
-    let key = md5_hex(&format!("{url}|{num}"));
-    let cached_png = out_dir.join(format!("{key}.png"));
-    if cached_png.exists() {
-        logd!(
-            "[tauri][imgfile] hit num={} out={:?} read_key={:?} cost_ms={}",
-            num,
-            cached_png,
-            read_key,
-            started.elapsed().as_millis()
-        );
-        return Ok(cached_png.to_string_lossy().to_string());
-    }
-    let cached_jpg = out_dir.join(format!("{key}.jpg"));
-    if cached_jpg.exists() {
-        logd!(
-            "[tauri][imgfile] hit num={} out={:?} read_key={:?} cost_ms={}",
-            num,
-            cached_jpg,
-            read_key,
-            started.elapsed().as_millis()
-        );
-        return Ok(cached_jpg.to_string_lossy().to_string());
+    let page = page_cache::PageCache::new(&out_dir, &url, num);
+    if !force_refresh.unwrap_or(false) || cache_only.unwrap_or(false) {
+        let cached = page.clone();
+        let hit = run_cache_disk_task(move || cached.lookup()).await?;
+        if token.as_ref().is_some_and(|t| t.load(Ordering::Relaxed)) {
+            return Err("cancelled".into());
+        }
+        if let Some(path) = hit {
+            return Ok(path.to_string_lossy().into_owned());
+        }
     }
 
+    if cache_only.unwrap_or(false) {
+        return Err("当前页没有可用的离线缓存".into());
+    }
     let client = http_client()?;
     // Cache hits above emit no samples. Stop measuring before descrambling or disk writes.
     let mut network = ReaderNetworkReporter::new(on_network_progress);
@@ -5352,54 +5441,14 @@ async fn api_image_descramble_file(
         }
     }
 
-    let (out, fmt) = match descramble_image_bytes_with_cancel(&bytes, num, token.as_deref()) {
-        Ok(v) => v,
-        Err(e) if e == "cancelled" => {
-            logd!(
-                "[tauri][imgfile] cancelled(descramble) url={:?} num={} read_key={:?} cost_ms={}",
-                url,
-                num,
-                read_key,
-                started.elapsed().as_millis()
-            );
-            return Err("cancelled".to_string());
-        }
-        Err(e) => return Err(e),
-    };
-    let ext = match fmt {
-        ImageFormat::Jpeg => "jpg",
-        ImageFormat::Png => "png",
-        _ => "bin",
-    };
-
-    let out_path = out_dir.join(format!("{key}.{ext}"));
-    if !out_path.exists() {
-        let mut tmp = tempfile::NamedTempFile::new_in(&out_dir)
-            .map_err(|error| format!("create cache file failed: {error}"))?;
-        tmp.write_all(&out)
-            .map_err(|error| format!("write file failed: {error}"))?;
-        if token
-            .as_ref()
-            .is_some_and(|token| token.load(Ordering::Relaxed))
-        {
-            return Err("cancelled".to_string());
-        }
-        match tmp.persist_noclobber(&out_path) {
-            Ok(_) => {}
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(format!("commit cache image failed: {error}")),
-        }
-    }
-
+    let out_path = run_cache_disk_task(move || page.process(&bytes, num, token.as_deref())).await?;
     logd!(
-        "[tauri][imgfile] ok num={} out={:?} out_bytes={} read_key={:?} cost_ms={}",
+        "[tauri][imgfile] ok num={} out={:?} read_key={:?} cost_ms={}",
         num,
         out_path,
-        out.len(),
         read_key,
         started.elapsed().as_millis()
     );
-
     Ok(out_path.to_string_lossy().to_string())
 }
 
@@ -5654,7 +5703,8 @@ pub fn run() {
                 .setup(|_app, _api| {
                     #[cfg(target_os = "android")]
                     {
-                        let handle = _api.register_android_plugin("com.aa.jm", "AppearancePlugin")?;
+                        let handle =
+                            _api.register_android_plugin("com.aa.jm", "AppearancePlugin")?;
                         let _ = APPEARANCE_PLUGIN.set(handle);
                     }
                     Ok(())
@@ -5667,7 +5717,8 @@ pub fn run() {
                 .setup(|_app, _api| {
                     #[cfg(target_os = "android")]
                     {
-                        let handle = _api.register_android_plugin("com.aa.jm", "UpdateApkPlugin")?;
+                        let handle =
+                            _api.register_android_plugin("com.aa.jm", "UpdateApkPlugin")?;
                         let _ = UPDATE_PLUGIN.set(handle);
                         logl!("[tauri][update] android install plugin registered");
                     }

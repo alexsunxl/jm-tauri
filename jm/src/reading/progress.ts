@@ -30,6 +30,16 @@ export function getReadProgress(aid: string): ReadProgress | null {
   return all[aid] ?? null;
 }
 
+export function latestReadProgress(aids: string[], fallback: ReadProgress | null): ReadProgress | null {
+  const all = loadAll();
+  let latest = fallback;
+  for (const aid of aids) {
+    const entry = all[aid];
+    if (entry && (!latest || entry.updatedAt > latest.updatedAt)) latest = entry;
+  }
+  return latest;
+}
+
 export function coalesceReadProgress(
   canonicalAid: string,
   aliases: string[],

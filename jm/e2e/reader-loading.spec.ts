@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { nextPages, PagePriority } from "../src/reading/pageQueue";
 import { ReaderLoadGovernor } from "../src/reading/loadGovernor";
 import { installTauriMock } from "./support/tauriMock";
 
@@ -9,9 +10,85 @@ function transferWindow(governor: ReaderLoadGovernor, start: number, bytesPerSec
 }
 
 function startTransfer(governor: ReaderLoadGovernor, at = 0) {
-  expect(governor.tryAcquire("image", true, 4)).toBe(true);
+  expect(governor.tryAcquire("image", PagePriority.Visible, 4)).toBe(true);
   governor.report("image", { phase: "start", bytes: 0 }, at);
 }
+
+test("the viewport precedes directional prefetch, and adjacent pages precede backfill", () => {
+  const viewport = { start: 49, end: 51, reverse: false };
+  const forward = nextPages(100, viewport, true, 4, () => true);
+  expect(forward.map(({ index }) => index)).toEqual([49, 50, 51, 52]);
+  const reverse = nextPages(100, { ...viewport, reverse: true }, true, 4, () => true);
+  expect(reverse.map(({ index }) => index)).toEqual([49, 50, 48, 47]);
+  const tail = nextPages(100, viewport, true, 1, (index) => index < 49);
+  const next = nextPages(12, { start: 0, end: 0, reverse: false }, false, 1, () => true);
+  const governor = new ReaderLoadGovernor();
+  governor.setDemand("adjacent", next[0].priority);
+  expect(governor.tryAcquire("behind", tail[0].priority, 4)).toBe(false);
+  expect(governor.tryAcquire("visible", forward[0].priority, 4)).toBe(true);
+});
+
+test("delayed segmentation at page 50 requests the visible page before the 12 overscan pages", async ({ page }) => {
+  await installTauriMock(page, {
+    continuousReading: true,
+    readerImageDelayMs: 100,
+    albumSeries: [
+      { id: "11", sort: 1, images: Array.from({ length: 100 }, (_, i) => `${i + 1}.jpg`) },
+      { id: "22", sort: 2, images: ["1.jpg"] },
+    ],
+    readProgress: { "123": { chapterId: "11", pageIndex: 50, updatedAt: 1 } },
+  });
+  await page.goto("/#/detail/123");
+  await page.evaluate(() => {
+    const api = (window as any).__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    api.invoke = async (cmd: string, args: any) => {
+      if (cmd === "api_segmentation_nums") await new Promise((resolve) => setTimeout(resolve, 150));
+      return invoke(cmd, args);
+    };
+  });
+  await page.getByRole("button", { name: "继续阅读", exact: true }).first().click();
+  await expect(page.getByAltText("p51", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-reading-chapter="22"]')).toHaveCount(1);
+  await expect(page.locator('[data-reading-chapter="22"]').getByAltText("p1", { exact: true })).toHaveCount(1);
+  const first = await page.evaluate(() => (window as any).__mockInvokeCalls
+    .filter(({ cmd }: any) => cmd === "api_image_descramble_file")
+    .map(({ args }: any) => args.url.split("/photos/").pop()));
+  expect(first.slice(0, 2)).toEqual(["11/50.jpg", "11/51.jpg"]);
+  expect(first.indexOf("22/1.jpg")).toBeLessThan(6);
+  expect(first).not.toContain("11/38.jpg");
+});
+
+test("a broken WebView image is refreshed only once, then exposes manual retry", async ({ page }) => {
+  await installTauriMock(page, { chapterImages: { "123": ["1.jpg", "2.jpg"] } });
+  await page.goto("/#/detail/123");
+  await page.evaluate(() => {
+    const api = (window as any).__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    const convert = api.convertFileSrc;
+    let failures = 2;
+    api.invoke = async (cmd: string, args: any) => {
+      const result = await invoke(cmd, args);
+      return cmd === "api_image_descramble_file" && args.url.endsWith("/1.jpg") ? "/broken.jpg" : result;
+    };
+    api.convertFileSrc = (path: string) => path === "/broken.jpg" && failures-- > 0
+      ? "data:image/jpeg;base64,YWJj" : convert(path);
+  });
+  await page.getByRole("button", { name: "阅读", exact: true }).first().click();
+  await expect(page.getByText("图片加载失败：图片无法解码")).toBeVisible();
+  await expect(page.getByRole("button", { name: /加载完成/ })).toHaveCount(0);
+  await expect(page.getByAltText("p2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.getByRole("button", { name: /加载完成/ })).toBeVisible();
+  await expect.poll(() => page.getByAltText("p1", { exact: true }).evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1);
+  const pages = await page.evaluate(() => (window as any).__mockInvokeCalls
+    .filter(({ cmd }: any) => cmd === "api_image_descramble_file")
+    .map(({ args }: any) => [args.url.split("/").pop(), args.forceRefresh]));
+  expect(pages.filter(([name]: string[]) => name === "1.jpg")).toEqual([
+    ["1.jpg", false], ["1.jpg", true], ["1.jpg", true],
+  ]);
+  expect(pages.filter(([name]: string[]) => name === "2.jpg")).toEqual([["2.jpg", false]]);
+});
 
 test("display speed counts short transfers after completion and expires each sample", () => {
   const governor = new ReaderLoadGovernor();
@@ -64,7 +141,7 @@ test("a stalled request falls back without waiting for its completion", () => {
 test("cached results and idle or CPU time do not count as network bandwidth", () => {
   const governor = new ReaderLoadGovernor();
   for (let index = 0; index < 100; index++) {
-    expect(governor.tryAcquire(`cached-${index}`, true, 4)).toBe(true);
+    expect(governor.tryAcquire(`cached-${index}`, PagePriority.Visible, 4)).toBe(true);
     governor.release(`cached-${index}`, index * 100);
   }
   expect(governor.isParallel).toBe(false);
@@ -85,45 +162,45 @@ test("an expired fast estimate cannot start a new parallel burst", () => {
   transferWindow(governor, 0, 512 * 1024);
   governor.release("image", 5_000);
   expect(governor.isParallel).toBe(true);
-  expect(governor.tryAcquire("new-image", true, 4, 60_000)).toBe(true);
+  expect(governor.tryAcquire("new-image", PagePriority.Visible, 4, 60_000)).toBe(true);
   expect(governor.isParallel).toBe(false);
-  expect(governor.tryAcquire("second", true, 4, 60_000)).toBe(false);
+  expect(governor.tryAcquire("second", PagePriority.Visible, 4, 60_000)).toBe(false);
 });
 
 test("cancellation releases the shared slot and late telemetry cannot change the new transfer", () => {
   const governor = new ReaderLoadGovernor();
   startTransfer(governor);
   governor.release("image", 100);
-  expect(governor.tryAcquire("next-chapter", true, 4, 100)).toBe(true);
+  expect(governor.tryAcquire("next-chapter", PagePriority.Visible, 4, 100)).toBe(true);
   governor.report("next-chapter", { phase: "start", bytes: 0 }, 100);
   governor.report("image", { phase: "progress", bytes: 100 * 1024 * 1024 }, 5_100);
   governor.tick(5_100);
   expect(governor.isParallel).toBe(false);
   expect(governor.getDownloadSpeed(5_100)).toBe(0);
-  expect(governor.tryAcquire("second", true, 4, 5_100)).toBe(false);
+  expect(governor.tryAcquire("second", PagePriority.Visible, 4, 5_100)).toBe(false);
 });
 
 test("all chapters share the limit and serial loading gives foreground work priority", () => {
   const governor = new ReaderLoadGovernor();
-  governor.setDemand("current", true, true);
-  expect(governor.tryAcquire("prefetch", false, 4)).toBe(false);
+  governor.setDemand("current", PagePriority.Ahead);
+  expect(governor.tryAcquire("prefetch", PagePriority.Adjacent, 4)).toBe(false);
   startTransfer(governor);
-  expect(governor.tryAcquire("other-chapter", true, 4)).toBe(false);
+  expect(governor.tryAcquire("other-chapter", PagePriority.Visible, 4)).toBe(false);
   transferWindow(governor, 0, 512 * 1024);
-  expect(governor.tryAcquire("second", true, 4)).toBe(true);
-  expect(governor.tryAcquire("second", true, 4)).toBe(false);
-  expect(governor.tryAcquire("third", false, 4)).toBe(true);
-  expect(governor.tryAcquire("fourth", false, 4)).toBe(true);
-  expect(governor.tryAcquire("fifth", true, 4)).toBe(false);
+  expect(governor.tryAcquire("second", PagePriority.Visible, 4)).toBe(true);
+  expect(governor.tryAcquire("second", PagePriority.Visible, 4)).toBe(false);
+  expect(governor.tryAcquire("third", PagePriority.Adjacent, 4)).toBe(true);
+  expect(governor.tryAcquire("fourth", PagePriority.Adjacent, 4)).toBe(true);
+  expect(governor.tryAcquire("fifth", PagePriority.Visible, 4)).toBe(false);
   governor.tick(10_000);
   governor.release("second", 10_000);
   governor.release("third", 10_000);
   governor.release("fourth", 10_000);
-  expect(governor.tryAcquire("next", true, 4)).toBe(false);
+  expect(governor.tryAcquire("next", PagePriority.Visible, 4)).toBe(false);
   governor.release("image", 10_000);
-  expect(governor.tryAcquire("prefetch", false, 4)).toBe(false);
+  expect(governor.tryAcquire("prefetch", PagePriority.Adjacent, 4)).toBe(false);
   governor.removeDemand("current");
-  expect(governor.tryAcquire("prefetch", false, 4)).toBe(true);
+  expect(governor.tryAcquire("prefetch", PagePriority.Adjacent, 4)).toBe(true);
 });
 
 test("reader stays serial on a slow connection and ramps up only after recovery", async ({ page }) => {

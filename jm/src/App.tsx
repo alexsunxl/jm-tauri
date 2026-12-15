@@ -24,10 +24,7 @@ import CategoryRankPage from "./pages/CategoryRankPage";
 import HistoryPage from "./pages/HistoryPage";
 import SearchPage from "./pages/SearchPage";
 import SettingsPage from "./pages/SettingsPage";
-import {
-  createReadingWorkFromChapters,
-  normalizeReadingWork,
-} from "./reading/navigation";
+import { normalizeReadingWork } from "./reading/navigation";
 import type { ChapterNavItem, ReadingTarget, ReadingWork } from "./reading/navigation";
 
 type HomeSub =
@@ -275,6 +272,25 @@ function HomeRoute(props: { session: Session; onAuthExpired: () => void }) {
   return <HomePage session={props.session} onAuthExpired={props.onAuthExpired} onOpenComic={openComic} />;
 }
 
+function useListReader(homeSub: HomeSub, fromPath: string) {
+  const navigate = useNavigate();
+  return useCallback(
+    ({ work, chapterId, chapterTitle }: ReadingTarget, startPage?: number) =>
+      navigate(buildReadingPath(work.workId, chapterId, chapterTitle), {
+        state: {
+          work,
+          chapterTitle,
+          chapters: work.chapters,
+          startPage,
+          homeSub,
+          fromPath,
+          returnTo: { path: fromPath },
+        } satisfies ReadingState,
+      }),
+    [fromPath, homeSub, navigate],
+  );
+}
+
 function FavoritesRoute(props: { session: Session; onAuthExpired: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -283,21 +299,7 @@ function FavoritesRoute(props: { session: Session; onAuthExpired: () => void }) 
     (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
     [fromPath, navigate],
   );
-  const openReader = useCallback(
-    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
-      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
-        state: {
-          work: createReadingWorkFromChapters(aid, chapters),
-          chapterTitle,
-          chapters,
-          startPage,
-          homeSub: "favorites",
-          fromPath,
-          returnTo: { path: fromPath },
-        } satisfies ReadingState,
-      }),
-    [fromPath, navigate],
-  );
+  const openReader = useListReader("favorites", fromPath);
 
   return (
     <FavoritesPage
@@ -318,21 +320,7 @@ function LocalFavoritesRoute(props: { session: Session }) {
     (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
     [fromPath, navigate],
   );
-  const openReader = useCallback(
-    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
-      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
-        state: {
-          work: createReadingWorkFromChapters(aid, chapters),
-          chapterTitle,
-          chapters,
-          startPage,
-          homeSub: "local_favorites",
-          fromPath,
-          returnTo: { path: fromPath },
-        } satisfies ReadingState,
-      }),
-    [fromPath, navigate],
-  );
+  const openReader = useListReader("local_favorites", fromPath);
 
   return <LocalFavoritesPage session={props.session} onOpenComic={openComic} onOpenReader={openReader} />;
 }
@@ -371,21 +359,7 @@ function HistoryRoute(props: { session: Session | null; onAuthExpired: () => voi
     (aid: string) => navigate(`/detail/${aid}`, { state: { fromPath } }),
     [fromPath, navigate],
   );
-  const openReader = useCallback(
-    (aid: string, chapterId: string, chapterTitle: string, chapters: ChapterNavItem[], startPage?: number) =>
-      navigate(buildReadingPath(aid, chapterId, chapterTitle), {
-        state: {
-          work: createReadingWorkFromChapters(aid, chapters),
-          chapterTitle,
-          chapters,
-          startPage,
-          homeSub: "history",
-          fromPath,
-          returnTo: { path: fromPath },
-        } satisfies ReadingState,
-      }),
-    [fromPath, navigate],
-  );
+  const openReader = useListReader("history", fromPath);
 
   return (
     <HistoryPage
@@ -458,7 +432,7 @@ function DetailRoute(props: { session: Session; onAuthExpired: () => void }) {
   );
 }
 
-function ReadingRoute(props: { session: Session }) {
+function ReadingRoute(props: { session: Session | null }) {
   const { aid, chapterId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -467,6 +441,9 @@ function ReadingRoute(props: { session: Session }) {
 
   if (!aid || !chapterId) return <Navigate to="/home/home" replace />;
 
+  if (!props.session && !(state.homeSub === "history" && state.work?.offline)) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
   const fallbackChapters = Array.isArray(state.chapters) ? state.chapters : [];
   const work = normalizeReadingWork(state.work, aid, fallbackChapters);
   const workId = work.workId || aid;
@@ -483,6 +460,7 @@ function ReadingRoute(props: { session: Session }) {
   return (
     <ReadingPage
       session={props.session}
+      work={work}
       aid={workId}
       chapterId={chapterId}
       chapterTitle={chapterTitle}
@@ -654,11 +632,7 @@ function AppRoutes() {
       />
       <Route
         path="/reading/:aid/:chapterId"
-        element={
-          <RequireSession session={session}>
-            <ReadingRoute session={session!} />
-          </RequireSession>
-        }
+        element={<ReadingRoute session={session} />}
       />
       <Route path="*" element={<Navigate to={session ? "/home/home" : "/home/history"} replace />} />
     </Routes>

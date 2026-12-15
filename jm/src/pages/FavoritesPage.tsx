@@ -3,6 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 
 import type { Session } from "../auth/session";
+import { openReaderFromList } from "../reading/album";
+import type { OpenReader } from "../reading/album";
 import { isAuthExpiredError } from "../auth/errors";
 import CoverImage from "../components/CoverImage";
 import Button from "../components/Button";
@@ -19,13 +21,7 @@ export default function FavoritesPage(props: {
   onAuthExpired: () => void;
   onOpenComic: (aid: string) => void;
   onOpenTag: (tag: string) => void;
-  onOpenReader: (
-    aid: string,
-    chapterId: string,
-    chapterTitle: string,
-    chapters: Array<{ id: string | number; sort?: string | number; name?: string }>,
-    startPage?: number,
-  ) => void;
+  onOpenReader: OpenReader;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const tagsView = searchParams.get("view") === "tags";
@@ -110,39 +106,10 @@ export default function FavoritesPage(props: {
     }
   };
 
-  const formatChapterTitle = (c: { id: string | number; sort?: string | number; name?: string }) =>
-    `第${c.sort ?? "?"}话${c.name ? `：${c.name}` : ""}`;
-
   const openReaderFromAid = async (aid: string, progress: ReturnType<typeof getReadProgress>) => {
     setActionError("");
     try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const raw = await invoke<any>("api_album", {
-        id: aid,
-        cookies: props.session.cookies,
-      });
-      const series = Array.isArray(raw?.series) ? raw.series : [];
-      const chapters =
-        series.length > 0
-          ? [...series].sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))
-          : [
-              {
-                id: raw?.id ?? aid,
-                sort: 1,
-                name: "",
-              },
-            ];
-
-      const first = chapters[0];
-      const target =
-        progress?.chapterId != null
-          ? chapters.find((c) => String(c.id) === String(progress.chapterId))
-          : null;
-      const chosen = target ?? first ?? { id: aid, sort: 1, name: "" };
-      const chapterId = String(chosen.id ?? aid);
-      const chapterTitle = formatChapterTitle(chosen);
-      const startPage = target ? progress?.pageIndex ?? 1 : 1;
-      props.onOpenReader(aid, chapterId, chapterTitle, chapters, startPage);
+      await openReaderFromList(aid, props.session, progress, props.onOpenReader);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setActionError(msg);

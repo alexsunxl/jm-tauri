@@ -1,4 +1,5 @@
 import { DownloadSpeedWindow } from "./downloadSpeed";
+import type { PagePriority } from "./pageQueue";
 
 export const READER_NETWORK_POLICY = {
   windowMs: 5_000,
@@ -27,7 +28,7 @@ export class ReaderLoadGovernor {
   private parallel = false;
   private slots = new Set<string>();
   private transfers = new Set<string>();
-  private demands = new Map<string, { foreground: boolean; pending: boolean }>();
+  private demands = new Map<string, PagePriority>();
   private listeners = new Set<() => void>();
   private samples: Array<{ at: number; bytes: number }> = [];
   private downloadSpeed = new DownloadSpeedWindow();
@@ -49,10 +50,11 @@ export class ReaderLoadGovernor {
     return () => { this.listeners.delete(listener); };
   }
 
-  setDemand(owner: string, foreground: boolean, pending: boolean) {
+  setDemand(owner: string, priority: PagePriority | undefined) {
     const previous = this.demands.get(owner);
-    this.demands.set(owner, { foreground, pending });
-    if (previous?.foreground && previous.pending && (!foreground || !pending)) this.wake();
+    if (priority == null) this.demands.delete(owner);
+    else this.demands.set(owner, priority);
+    if (previous != null && (priority == null || priority > previous)) this.wake();
   }
 
   removeDemand(owner: string) {
@@ -60,7 +62,7 @@ export class ReaderLoadGovernor {
     this.wake();
   }
 
-  tryAcquire(id: string, foreground: boolean, configuredMax: number, now = this.lastAt ?? 0) {
+  tryAcquire(id: string, priority: PagePriority, configuredMax: number, now = this.lastAt ?? 0) {
     if (this.slots.has(id)) return false;
     // Idle/CPU time is not a slow sample, but an old fast estimate must not
     // start another burst before this connection has been observed again.
@@ -72,9 +74,7 @@ export class ReaderLoadGovernor {
     }
     const limit = this.parallel ? Math.max(1, configuredMax) : 1;
     if (this.slots.size >= limit) return false;
-    if (!this.parallel && !foreground && [...this.demands.values()].some(
-      (demand) => demand.foreground && demand.pending,
-    )) return false;
+    if (limit === 1 && [...this.demands.values()].some((other) => other < priority)) return false;
     this.slots.add(id);
     return true;
   }

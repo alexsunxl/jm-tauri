@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import type { Session } from "../auth/session";
+import { openReaderFromList } from "../reading/album";
+import type { OpenReader } from "../reading/album";
 import CoverImage from "../components/CoverImage";
 import ListViewToggle from "../components/ListViewToggle";
 import Loading from "../components/Loading";
@@ -79,13 +81,7 @@ const LOCAL_FAVORITES_SCAN_PROGRESS_EVENT = "local-favorites-scan-progress";
 export default function LocalFavoritesPage(props: {
   session: Session;
   onOpenComic: (aid: string) => void;
-  onOpenReader: (
-    aid: string,
-    chapterId: string,
-    chapterTitle: string,
-    chapters: Array<{ id: string | number; sort?: string | number; name?: string }>,
-    startPage?: number,
-  ) => void;
+  onOpenReader: OpenReader;
 }) {
   const viewKey = "jm_view_local_favorites";
   const typeFilterKey = "jm_type_local_favorites";
@@ -358,9 +354,6 @@ export default function LocalFavoritesPage(props: {
     }
   };
 
-  const formatChapterTitle = (c: { id: string | number; sort?: string | number; name?: string }) =>
-    `第${c.sort ?? "?"}话${c.name ? `：${c.name}` : ""}`;
-
   const getReadHint = (
     item: LocalFavoriteItem,
     progress: ReturnType<typeof getReadProgress>,
@@ -380,33 +373,7 @@ export default function LocalFavoritesPage(props: {
     if (openReaderLoading[aid]) return;
     setOpenReaderLoading((prev) => ({ ...prev, [aid]: true }));
     try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const raw = await invoke<any>("api_album", {
-        id: aid,
-        cookies: props.session.cookies,
-      });
-      const series = Array.isArray(raw?.series) ? raw.series : [];
-      const chapters =
-        series.length > 0
-          ? [...series].sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))
-          : [
-              {
-                id: raw?.id ?? aid,
-                sort: 1,
-                name: "",
-              },
-            ];
-
-      const first = chapters[0];
-      const target =
-        progress?.chapterId != null
-          ? chapters.find((c) => String(c.id) === String(progress.chapterId))
-          : null;
-      const chosen = target ?? first ?? { id: aid, sort: 1, name: "" };
-      const chapterId = String(chosen.id ?? aid);
-      const chapterTitle = formatChapterTitle(chosen);
-      const startPage = target ? progress?.pageIndex ?? 1 : 1;
-      props.onOpenReader(aid, chapterId, chapterTitle, chapters, startPage);
+      await openReaderFromList(aid, props.session, progress, props.onOpenReader);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);

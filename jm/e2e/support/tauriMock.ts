@@ -42,6 +42,7 @@ type MockDomainCheck = {
 
 type MockOptions = {
   favorites?: MockFavorite[];
+  onlineFavorites?: Array<{ id: string; name: string }>;
   searchItems?: MockSearchItem[];
   onlineFavoriteTags?: string[];
   failFirstOnlineTagUpdate?: boolean;
@@ -54,6 +55,8 @@ type MockOptions = {
   albumTotalPhotos?: number | string;
   chapterImages?: Record<string, string[]>;
   offlineChapterImages?: Record<string, string[]>;
+  offlineAlbum?: { id: string; series_id: string; name: string; series: MockAlbumChapter[] };
+  albumError?: string;
   cacheItems?: Array<{ aid: string; title?: string; bytes: number; files: number }>;
   cachedComicPageCounts?: Record<string, number>;
   comicPageCountDelayMs?: number;
@@ -325,7 +328,8 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           };
         }
         case "api_favorites": {
-          return { list: [], total: 0, folder_list: [] };
+          const list = payload.onlineFavorites ?? [];
+          return { list, total: list.length, folder_list: [] };
         }
         case "api_online_favorite_tags": {
           return Array.from(onlineFavoriteTags, (tag) => ({ tag, updatedAt: "刚刚" }));
@@ -533,6 +537,7 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           }));
         }
         case "api_album": {
+          if (payload.albumError) throw new Error(payload.albumError);
           const aid = String(args?.id ?? "0");
           const albumId = typeof payload.albumId === "string" ? payload.albumId : aid;
           const seriesId = typeof payload.albumSeriesId === "string" ? payload.albumSeriesId : albumId;
@@ -586,10 +591,13 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
           return 220980;
         }
         case "api_read_offline_cache_get": {
+          const album = payload.offlineAlbum;
+          if (album && args?.aid !== album.series_id &&
+              !(args?.resolveAlbum && album.series.some((chapter) => chapter.id === args?.aid))) return null;
           const chapters = Object.entries(payload.offlineChapterImages ?? {}).map(([id, images]) =>
             [id, { chapter: { id, images }, scrambleId: 220980 }],
           );
-          return { aid: String(args?.aid), chapters: Object.fromEntries(chapters) };
+          return { aid: album?.series_id ?? String(args?.aid), album, chapters: Object.fromEntries(chapters) };
         }
         case "api_read_offline_cache_upsert_chapter": {
           return null;
