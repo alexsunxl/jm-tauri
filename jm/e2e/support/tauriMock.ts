@@ -53,6 +53,7 @@ type MockOptions = {
   albumSeriesId?: string;
   albumSeries?: MockAlbumChapter[];
   albumTotalPhotos?: number | string;
+  commentPages?: Array<Array<Record<string, unknown>>>;
   chapterImages?: Record<string, string[]>;
   offlineChapterImages?: Record<string, string[]>;
   offlineAlbum?: { id: string; series_id: string; name: string; series: MockAlbumChapter[] };
@@ -536,6 +537,13 @@ export async function installTauriMock(page: Page, options: MockOptions = {}) {
             updatedAt: Date.now(),
           }));
         }
+        case "api_comments": {
+          const pages = payload.commentPages ?? [];
+          const list = pages[Number(args?.page) - 1] ?? [];
+          return { list, total: pages.flat().length, page_count: pages.length };
+        }
+        case "api_comment_send":
+          return null;
         case "api_album": {
           if (payload.albumError) throw new Error(payload.albumError);
           const aid = String(args?.id ?? "0");

@@ -30,7 +30,7 @@ pub(crate) fn is_fresh(updated_at: i64, now: i64) -> bool {
 
 impl AlbumTagCache {
     pub(crate) fn open() -> Result<Self, String> {
-        super::read_progress_db()?
+        crate::storage::read_progress_db()?
             .open_tree("album_tags_v1")
             .map(Self)
             .map_err(|e| format!("open album tags cache failed: {e}"))

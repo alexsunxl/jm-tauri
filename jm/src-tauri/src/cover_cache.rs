@@ -13,12 +13,12 @@ pub(crate) async fn load_cover(
     url: &str,
     make_client: impl FnOnce() -> Result<reqwest::Client, String>,
 ) -> Result<PathBuf, String> {
-    let hash = super::md5_hex(url);
+    let hash = crate::api_protocol::md5_hex(url);
     let clean_url = url.split(['#', '?']).next().unwrap_or(url);
     let ext = Path::new(clean_url)
         .extension()
         .and_then(|value| value.to_str())
-        .map(super::sanitize_path_component)
+        .map(crate::storage::sanitize_path_component)
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "jpg".to_string());
     let path = dir.join(format!("{hash}.{ext}"));
@@ -99,7 +99,7 @@ mod tests {
         );
         let path = dir
             .path()
-            .join(format!("{}.jpg", super::super::md5_hex(&url)));
+            .join(format!("{}.jpg", crate::api_protocol::md5_hex(&url)));
         let other_cover = dir.path().join("other.jpg");
         let mut jpeg = Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(3, 4)

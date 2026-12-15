@@ -1,238 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useMemo, useState } from "react";
 import useSWR from "swr";
-import { ArrowLeft, BookOpen, Bookmark, Download, Heart, Loader2, Star } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, Download, Loader2, Star } from "lucide-react";
 import { Link } from "react-router-dom";
-
 import type { Session } from "../auth/session";
 import { isAuthExpiredError } from "../auth/errors";
 import Button from "../components/Button";
-import { useToast } from "../components/Toast";
 import { getImgBase } from "../config/endpoints";
-import {
-  clearReadProgressAliases,
-  coalesceReadProgress,
-  getReadProgress,
-} from "../reading/progress";
-import type { ReadProgress } from "../reading/progress";
-import {
-  createReadingTarget,
-  createReadingWork,
-  formatChapterTitle,
-  toNavigationId,
-} from "../reading/navigation";
-import type { ReadingTarget } from "../reading/navigation";
-import { loadReadingAlbum, resumeChapter } from "../reading/album";
+import { createReadingWork, formatChapterTitle, toNavigationId } from "../reading/navigation";
+import type { OpenReader } from "../reading/album";
+import { loadReadingAlbum } from "../reading/album";
 import Loading from "../components/Loading";
 import CoverImage from "../components/CoverImage";
 import { onlineTagError, useOnlineFavoriteTags } from "../favorites/onlineTags";
 import CacheDownloadPanel from "../cache/CacheDownloadPanel";
 import { useCacheDownloads } from "../cache/CacheDownloads";
-
-type ComicExtraEntry = {
-  id: string;
-  pageCount: number;
-  updatedAt: number;
-};
-
-function positivePageCount(value: number | string | null | undefined): number | null {
-  const count = typeof value === "string" ? Number(value) : value;
-  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null;
-}
-
-type CommentExpInfo = {
-  level_name?: unknown;
-  level?: unknown;
-};
-
-type CommentItem = {
-  CID?: unknown;
-  UID?: unknown;
-  username?: unknown;
-  photo?: unknown;
-  content?: unknown;
-  likes?: unknown;
-  addtime?: unknown;
-  replys?: unknown;
-  expinfo?: CommentExpInfo;
-};
-
-function toId(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (typeof v === "number") return String(v);
-  return "";
-}
-
-function toText(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (typeof v === "number") return String(v);
-  if (Array.isArray(v)) return v.map((x) => toText(x)).filter(Boolean).join(", ");
-  return "";
-}
-
-function splitAuthors(raw: string): string[] {
-  return raw
-    .split(/[、,，]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function normalizeAuthorList(v: unknown): string[] {
-  if (Array.isArray(v)) {
-    const out: string[] = [];
-    for (const item of v) {
-      const text = toText(item);
-      if (!text) continue;
-      out.push(...splitAuthors(text));
-    }
-    return out;
-  }
-  if (typeof v === "string") return splitAuthors(v);
-  if (typeof v === "number") return [String(v)];
-  return [];
-}
-
-function commentId(item: CommentItem): string {
-  return toId((item as any)?.CID ?? (item as any)?.cid ?? (item as any)?.comment_id ?? (item as any)?.commentId);
-}
-
-function commentUserName(item: CommentItem): string {
-  const name = (item as any)?.username;
-  if (typeof name === "string" && name.trim()) return name.trim();
-  return "用户";
-}
-
-function commentAvatar(item: CommentItem): string {
-  const photo = (item as any)?.photo;
-  if (typeof photo !== "string") return "";
-  if (photo === "nopic-Male.gif" || photo === "nopic-Female.gif") return "";
-  return `${getImgBase()}/media/users/${photo}`;
-}
-
-function commentLevelText(item: CommentItem): string {
-  const info = (item as any)?.expinfo;
-  const levelName = typeof info?.level_name === "string" ? info.level_name.trim() : "";
-  const levelRaw = info?.level;
-  const levelText = typeof levelRaw === "number" || typeof levelRaw === "string" ? String(levelRaw) : "";
-  if (levelName && levelText) return `${levelName} · LV${levelText}`;
-  if (levelName) return levelName;
-  if (levelText) return `LV${levelText}`;
-  return "";
-}
-
-function commentReplies(item: CommentItem): CommentItem[] {
-  const list = (item as any)?.replys ?? (item as any)?.replies;
-  return Array.isArray(list) ? (list as CommentItem[]) : [];
-}
-
-function sanitizeCommentImageSrc(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  const lower = trimmed.toLowerCase();
-  if (lower.startsWith("javascript:") || lower.startsWith("data:")) return "";
-  if (trimmed.startsWith("//")) return `https:${trimmed}`;
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
-  if (trimmed.startsWith("/")) return `${getImgBase()}${trimmed}`;
-  return `${getImgBase()}/${trimmed.replace(/^\.\//, "")}`;
-}
-
-function renderCommentContent(raw: unknown): ReactNode {
-  const text = toText(raw);
-  if (!text) return "";
-  if (!/[<&]/.test(text)) return text;
-  try {
-    const doc = new DOMParser().parseFromString(text, "text/html");
-    const nodes: ReactNode[] = [];
-    let imgIndex = 0;
-    const pushText = (val: string) => {
-      if (!val) return;
-      nodes.push(val);
-    };
-    const pushBreak = () => {
-      if (!nodes.length) return;
-      const last = nodes[nodes.length - 1];
-      if (typeof last === "string") {
-        if (!last.endsWith("\n")) {
-          nodes[nodes.length - 1] = `${last}\n`;
-        }
-        return;
-      }
-      nodes.push("\n");
-    };
-    const walk = (node: Node) => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        pushText(node.textContent ?? "");
-        return;
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) return;
-      const el = node as Element;
-      const tag = el.tagName.toLowerCase();
-      if (tag === "br") {
-        pushBreak();
-        return;
-      }
-      if (tag === "img") {
-        const rawSrc = el.getAttribute("src") ?? el.getAttribute("data-src") ?? "";
-        const src = sanitizeCommentImageSrc(rawSrc);
-        if (src) {
-          nodes.push(
-            <img
-              key={`comment-img-${imgIndex++}`}
-              src={src}
-              alt="comment"
-              className="mt-2 max-w-full rounded-md border border-line"
-              loading="lazy"
-              referrerPolicy="no-referrer"
-            />,
-          );
-          pushBreak();
-        }
-        return;
-      }
-      const isBlock = ["div", "p", "section", "article", "li", "ul", "ol"].includes(tag);
-      if (isBlock) pushBreak();
-      el.childNodes.forEach(walk);
-      if (isBlock) pushBreak();
-    };
-    doc.body.childNodes.forEach(walk);
-    return nodes.length ? nodes : text.replace(/<[^>]*>/g, "");
-  } catch {
-    return text.replace(/<[^>]*>/g, "");
-  }
-}
+import { toText, normalizeAuthorList } from "../detail/displayText";
+import { ComicComments } from "../detail/ComicComments";
+import { useComicPageCount } from "../detail/useComicPageCount";
+import { useComicProgress } from "../detail/useComicProgress";
+import { DetailHeaderAction } from "../detail/DetailHeaderAction";
+import { ComicFavoriteActions } from "../detail/ComicFavoriteActions";
 
 function albumCoverUrl(aid: string) {
   return `${getImgBase()}/media/albums/${aid}_3x4.jpg`;
-}
-
-function DetailHeaderAction({ icon: Icon, label, busy, disabled, pressed, onClick, title }: {
-  icon: LucideIcon;
-  label: string;
-  busy: boolean;
-  disabled?: boolean;
-  pressed?: boolean;
-  onClick: () => void;
-  title?: string;
-}) {
-  return (
-    <button
-      type="button"
-      className="flex h-12 min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-md border border-line bg-panel px-1 text-xs font-medium leading-none text-ink hover:bg-subtle disabled:opacity-60 aria-pressed:border-line-strong aria-pressed:bg-pressed aria-pressed:text-ink-strong sm:h-11 sm:flex-row sm:gap-2 sm:text-sm"
-      disabled={disabled || busy}
-      aria-busy={busy || undefined}
-      aria-pressed={pressed}
-      onClick={onClick}
-      title={title}
-    >
-      {busy ? (
-        <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-      ) : (
-        <Icon className={`h-4 w-4 shrink-0 ${pressed ? "fill-current" : ""}`} aria-hidden="true" />
-      )}
-      <span>{label}</span>
-    </button>
-  );
 }
 
 export default function ComicDetailPage(props: {
@@ -242,22 +32,9 @@ export default function ComicDetailPage(props: {
   onAuthExpired: () => void;
   onOpenSearch: (query: string) => void;
   onOpenTag: (tag: string) => void;
-  onOpenReader: (target: ReadingTarget, startPage?: number) => void;
+  onOpenReader: OpenReader;
 }) {
-  const [toggleBusy, setToggleBusy] = useState(false);
-  const [localFavBusy, setLocalFavBusy] = useState(false);
-  const [isLocalFav, setIsLocalFav] = useState(false);
-  const [progress, setProgress] = useState<ReadProgress | null>(() => getReadProgress(props.aid));
-  const [comicPageCount, setComicPageCount] = useState<number | null>(null);
-  const [comicPageLoading, setComicPageLoading] = useState(false);
   const [cacheChoice, setCacheChoice] = useState<{ aid: string; chapterId: string } | null>(null);
-  const [commentPage, setCommentPage] = useState(1);
-  const [commentInput, setCommentInput] = useState("");
-  const [commentReplyTo, setCommentReplyTo] = useState<CommentItem | null>(null);
-  const [commentBusy, setCommentBusy] = useState(false);
-  const [commentActionError, setCommentActionError] = useState("");
-  const [commentPageSize, setCommentPageSize] = useState(0);
-  const { showToast } = useToast();
   const { job: cacheJob, active: cacheActive, start: startCacheDownload } = useCacheDownloads();
 
   const {
@@ -291,61 +68,6 @@ export default function ComicDetailPage(props: {
 
   const coverUrl = useMemo(() => albumCoverUrl(rootAid), [rootAid]);
 
-  const {
-    data: commentData,
-    error: commentError,
-    isValidating: commentValidating,
-    mutate: mutateComments,
-  } = useSWR(
-    album && rootAid && !usingOfflineAlbum ? ["comments", rootAid, commentPage, props.session.cookies] : null,
-    async ([, aid, page, cookies]) => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      return invoke<any>("api_comments", {
-        aid: String(aid),
-        page: String(page),
-        cookies,
-      });
-    },
-    {
-      keepPreviousData: true,
-      revalidateOnFocus: false,
-      onError: (err) => {
-        if (isAuthExpiredError(err)) {
-          props.onAuthExpired();
-        }
-      },
-    },
-  );
-
-  useEffect(() => {
-    setProgress(getReadProgress(props.aid));
-  }, [props.aid]);
-
-  useEffect(() => {
-    setCommentPage(1);
-    setCommentInput("");
-    setCommentReplyTo(null);
-    setCommentActionError("");
-    setCommentPageSize(0);
-  }, [rootAid]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const ok = await invoke<boolean>("api_local_favorite_has", { aid: rootAid });
-        if (!cancelled) setIsLocalFav(Boolean(ok));
-      } catch {
-        if (!cancelled) setIsLocalFav(false);
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [rootAid]);
-
   const title = album?.name ?? `漫画 ${props.aid}`;
   const authorText = useMemo(() => toText(album?.author), [album?.author]);
   const authorList = useMemo(() => normalizeAuthorList(album?.author), [album?.author]);
@@ -354,11 +76,6 @@ export default function ComicDetailPage(props: {
     : [], [album]);
   const onlineTags = useOnlineFavoriteTags(props.session, !usingOfflineAlbum && tags.length > 0);
   const favoritesByTag = new Set(onlineTags.tags?.map(({ tag }) => tag));
-  const singleChapterId = useMemo(() => {
-    if (!isSingle) return "";
-    return toNavigationId(chapters[0]?.id) || rootAid;
-  }, [chapters, isSingle, rootAid]);
-  const albumPageCount = positivePageCount(album?.total_photos) ?? albumData?.pageCounts?.get(singleChapterId) ?? null;
   const errorText =
     albumError && !isAuthExpiredError(albumError)
       ? albumError instanceof Error
@@ -366,190 +83,14 @@ export default function ComicDetailPage(props: {
         : String(albumError)
       : "";
   const loading = isValidating && !album;
-  const commentErrorText =
-    commentError && !isAuthExpiredError(commentError)
-      ? commentError instanceof Error
-        ? commentError.message
-        : String(commentError)
-      : "";
-  const commentLoading = commentValidating && !commentData;
-  const commentList: CommentItem[] = Array.isArray(commentData?.list) ? commentData.list : [];
-  const commentTotal = useMemo(() => {
-    const raw = commentData?.total ?? commentData?.count ?? commentData?.total_num;
-    if (raw == null) return null;
-    const num = Number(raw);
-    return Number.isFinite(num) ? num : null;
-  }, [commentData]);
-  const commentMaxPage = useMemo(() => {
-    const raw = commentData?.page_count ?? commentData?.pageCount ?? commentData?.pages;
-    const num = Number(raw);
-    if (Number.isFinite(num) && num > 0) return num;
-    const total = commentTotal;
-    const pageSize = commentPageSize || commentList.length;
-    if (total != null && pageSize > 0) return Math.max(1, Math.ceil(total / pageSize));
-    return null;
-  }, [commentData, commentList.length, commentPageSize, commentTotal]);
-  const commentHasNext = useMemo(() => {
-    if (commentMaxPage != null) return commentPage < commentMaxPage;
-    return commentList.length > 0;
-  }, [commentList.length, commentMaxPage, commentPage]);
-
-  useEffect(() => {
-    if (commentList.length > commentPageSize) {
-      setCommentPageSize(commentList.length);
-    }
-  }, [commentList.length, commentPageSize]);
-
-  useEffect(() => {
-    if (!album || !rootAid) return;
-    try {
-      const result = coalesceReadProgress(rootAid, readingWork.aliases, {
-        title: album.name,
-        coverUrl,
-      });
-      setProgress(result.progress);
-      if (!result.progress) return;
-      void (async () => {
-        try {
-          const { invoke } = await import("@tauri-apps/api/core");
-          await invoke("api_read_progress_upsert", { entry: result.progress });
-          await Promise.all(
-            result.removedAids.map((aid) => invoke("api_read_progress_clear", { aid })),
-          );
-        } catch {
-          // ignore native progress migration failures
-        }
-      })();
-    } catch {
-      // ignore unavailable localStorage
-    }
-  }, [album, coverUrl, readingWork.aliases, rootAid]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      if (!isSingle || !rootAid || !singleChapterId) {
-        setComicPageCount(null);
-        setComicPageLoading(false);
-        return;
-      }
-      setComicPageCount(albumPageCount);
-      setComicPageLoading(true);
-      try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const cached = await invoke<ComicExtraEntry | null>("api_comic_extra_get", { id: rootAid }).catch(() => null);
-        if (cancelled) return;
-        const cachedCount = positivePageCount(cached?.pageCount);
-        if (cachedCount != null) {
-          setComicPageCount(cachedCount);
-          return;
-        }
-        if (usingOfflineAlbum) return;
-        const count = await invoke<number | null>("api_comic_page_count", {
-          id: rootAid,
-          chapterId: singleChapterId,
-          cookies: props.session.cookies,
-        });
-        if (cancelled) return;
-        setComicPageCount(positivePageCount(count) ?? albumPageCount);
-      } catch {
-        if (!cancelled) setComicPageCount(albumPageCount);
-      } finally {
-        if (!cancelled) setComicPageLoading(false);
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [albumPageCount, isSingle, props.session.cookies, rootAid, singleChapterId, usingOfflineAlbum]);
-
-  const openChapter = useCallback(
-    (chapter: (typeof chapters)[number], startPage = 1) => {
-      const target = createReadingTarget(readingWork, chapter);
-      if (!target) return;
-      props.onOpenReader(target, startPage);
-    },
-    [props.onOpenReader, readingWork],
-  );
-
-  const progressChapter = useMemo(() => {
-    if (!progress?.chapterId) return null;
-    return chapters.find((chapter) => toNavigationId(chapter.id) === progress.chapterId) ?? null;
-  }, [chapters, progress?.chapterId]);
-
-  const startOrResumeReading = useCallback(() => {
-    if (!albumData) return;
-    const { chapter, page } = resumeChapter(albumData, progress);
-    if (chapter) openChapter(chapter, page);
-  }, [albumData, openChapter, progress]);
-
-  const clearProgress = useCallback(() => {
-    try {
-      clearReadProgressAliases(readingWork.aliases);
-      setProgress(null);
-      void (async () => {
-        try {
-          const { invoke } = await import("@tauri-apps/api/core");
-          await Promise.all(
-            readingWork.aliases.map((aid) => invoke("api_read_progress_clear", { aid })),
-          );
-        } catch {
-          // ignore
-        }
-      })();
-      showToast({ ok: true, text: "已清除阅读记录" });
-    } catch {
-      showToast({ ok: false, text: "清除失败（localStorage不可用）" });
-    }
-  }, [readingWork.aliases, showToast]);
-
-  const toggleFavorite = useCallback(async () => {
-    if (!album) return;
-    const wasFavorite = Boolean(album.is_favorite);
-    setToggleBusy(true);
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("api_favorite_toggle", { aid: rootAid, cookies: props.session.cookies });
-      await mutate();
-      showToast({
-        ok: true,
-        text: wasFavorite ? "已取消收藏" : "已添加到收藏",
-      });
-    } catch (e) {
-      if (isAuthExpiredError(e)) {
-        props.onAuthExpired();
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast({ ok: false, text: `收藏操作失败：${msg}` });
-    } finally {
-      setToggleBusy(false);
-    }
-  }, [album, mutate, props.onAuthExpired, props.session.cookies, rootAid, showToast]);
-
-  const toggleLocalFavorite = useCallback(async () => {
-    setLocalFavBusy(true);
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const nowFav = await invoke<boolean>("api_local_favorite_toggle", {
-        aid: rootAid,
-        title: album?.name ?? "",
-        author: authorText,
-        coverUrl,
-      });
-      setIsLocalFav(Boolean(nowFav));
-      showToast({
-        ok: true,
-        text: nowFav ? "已添加到本地收藏" : "已取消本地收藏",
-      });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      showToast({ ok: false, text: `本地收藏失败：${msg}` });
-    } finally {
-      setLocalFavBusy(false);
-    }
-  }, [album?.name, authorText, coverUrl, rootAid, showToast]);
+  const { comicPageCount, comicPageLoading } = useComicPageCount(rootAid, albumData, props.session.cookies);
+  const { progress, progressChapter, openChapter, startOrResumeReading, clearProgress } = useComicProgress({
+    aid: props.aid,
+    albumData,
+    readingWork,
+    coverUrl,
+    onOpenReader: props.onOpenReader,
+  });
 
   function cacheFrom(startIndex: number) {
     if (!album || chapters.length === 0) return;
@@ -568,51 +109,6 @@ export default function ComicDetailPage(props: {
       setCacheChoice(showingCacheChoice ? null : { aid: rootAid, chapterId: toNavigationId(chapters[0]?.id) });
     }
   }
-
-  const sendComment = useCallback(async () => {
-    const text = commentInput.trim();
-    if (!text) {
-      showToast({ ok: false, text: "请输入评论内容" });
-      return;
-    }
-    if (!rootAid) return;
-    setCommentBusy(true);
-    setCommentActionError("");
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const replyId = commentReplyTo ? commentId(commentReplyTo) : "";
-      await invoke("api_comment_send", {
-        aid: rootAid,
-        comment: text,
-        commentId: replyId || undefined,
-        cookies: props.session.cookies,
-      });
-      setCommentInput("");
-      setCommentReplyTo(null);
-      setCommentPage(1);
-      await Promise.all([mutateComments(), mutate()]);
-      showToast({ ok: true, text: "评论已发送" });
-    } catch (e) {
-      if (isAuthExpiredError(e)) {
-        props.onAuthExpired();
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      setCommentActionError(msg);
-      showToast({ ok: false, text: `发表评论失败：${msg}` });
-    } finally {
-      setCommentBusy(false);
-    }
-  }, [
-    commentInput,
-    commentReplyTo,
-    mutate,
-    mutateComments,
-    props.onAuthExpired,
-    props.session.cookies,
-    rootAid,
-    showToast,
-  ]);
 
   return (
     <div className="safe-area-top min-h-screen bg-canvas p-4 text-ink sm:p-6">
@@ -655,21 +151,14 @@ export default function ComicDetailPage(props: {
               <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
               {progressChapter ? "继续阅读" : !album || isSingle || usingOfflineAlbum ? "阅读" : "从第1话开始"}
             </Button>
-            <DetailHeaderAction
-              icon={Bookmark}
-              label="本地收藏"
-              busy={localFavBusy}
-              pressed={isLocalFav}
-              onClick={toggleLocalFavorite}
-              title="仅保存到本机，不影响在线收藏"
-            />
-            <DetailHeaderAction
-              icon={Heart}
-              label="在线收藏"
-              busy={toggleBusy}
-              pressed={Boolean(album?.is_favorite)}
-              disabled={!album}
-              onClick={toggleFavorite}
+            <ComicFavoriteActions
+              album={album}
+              rootAid={rootAid}
+              author={authorText}
+              coverUrl={coverUrl}
+              session={props.session}
+              onAuthExpired={props.onAuthExpired}
+              refreshAlbum={mutate}
             />
             <DetailHeaderAction
               icon={Download}
@@ -892,190 +381,14 @@ export default function ComicDetailPage(props: {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-line bg-panel p-4 shadow-sm">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-medium text-ink">
-                      评论{commentTotal != null ? `（${commentTotal}）` : ""}
-                    </div>
-                    <div className="text-xs text-ink-subtle">第 {commentPage} 页</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
-                      onClick={() => setCommentPage((p) => Math.max(1, p - 1))}
-                      disabled={commentLoading || commentPage <= 1}
-                    >
-                      上一页
-                    </button>
-                    <button
-                      type="button"
-                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
-                      onClick={() => setCommentPage((p) => p + 1)}
-                      disabled={commentLoading || !commentHasNext}
-                    >
-                      下一页
-                    </button>
-                    <button
-                      type="button"
-                      className="h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink hover:bg-subtle"
-                      onClick={() => void mutateComments()}
-                      disabled={commentLoading}
-                    >
-                      刷新
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mb-3 rounded-md border border-line bg-subtle p-3">
-                  {commentReplyTo ? (
-                    <div className="mb-2 flex items-center justify-between text-xs text-ink-subtle">
-                      <span>回复 @ {commentUserName(commentReplyTo)}</span>
-                      <button
-                        type="button"
-                        className="text-xs text-ink-subtle hover:text-ink-secondary"
-                        onClick={() => setCommentReplyTo(null)}
-                        disabled={commentBusy}
-                      >
-                        取消回复
-                      </button>
-                    </div>
-                  ) : null}
-                  <textarea
-                    className="h-24 w-full resize-none rounded-md border border-line bg-panel p-2 text-sm text-ink placeholder:text-ink-faint"
-                    placeholder="写下你的评论..."
-                    value={commentInput}
-                    onChange={(e) => setCommentInput(e.currentTarget.value)}
-                    disabled={commentBusy}
-                  />
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <div className="text-xs text-ink-subtle">
-                      {commentBusy ? "正在发送..." : "发表评论"}
-                    </div>
-                    <Button
-                      className="h-8 rounded-md border border-line bg-panel px-3 text-sm text-ink hover:bg-subtle disabled:opacity-60"
-                      disabled={commentBusy || !commentInput.trim()}
-                      loading={commentBusy}
-                      onClick={sendComment}
-                    >
-                      发送
-                    </Button>
-                  </div>
-                  {commentActionError ? (
-                    <div className="mt-2 text-xs text-danger">{commentActionError}</div>
-                  ) : null}
-                </div>
-
-                {commentErrorText ? (
-                  <div className="mb-3 rounded-md border border-line bg-panel p-2 text-sm text-danger">
-                    {commentErrorText}
-                  </div>
-                ) : null}
-
-                {commentLoading ? (
-                  <Loading />
-                ) : commentList.length ? (
-                  <div className="flex flex-col gap-3">
-                    {commentList.map((item, idx) => {
-                      const cid = commentId(item) || `comment-${idx}`;
-                      const avatar = commentAvatar(item);
-                      const name = commentUserName(item);
-                      const level = commentLevelText(item);
-                      const time = toText((item as any)?.addtime);
-                      const content = renderCommentContent((item as any)?.content) || "—";
-                      const likes = toText((item as any)?.likes);
-                      const replies = commentReplies(item);
-                      return (
-                        <div
-                          key={`${cid}-${idx}`}
-                          className="rounded-md border border-line bg-panel p-3"
-                        >
-                          <div className="flex items-start gap-3">
-                            {avatar ? (
-                              <img
-                                src={avatar}
-                                alt={name}
-                                className="h-9 w-9 flex-none rounded-full border border-line object-cover"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <div className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-line bg-subtle text-xs text-ink-faint">
-                                用户
-                              </div>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-medium text-ink">{name}</span>
-                                {level ? (
-                                  <span className="text-xs text-ink-subtle">{level}</span>
-                                ) : null}
-                                {time ? (
-                                  <span className="text-xs text-ink-faint">{time}</span>
-                                ) : null}
-                              </div>
-                              <div className="mt-1 whitespace-pre-wrap text-sm text-ink-secondary">{content}</div>
-                              <div className="mt-2 flex items-center gap-3 text-xs text-ink-subtle">
-                                {likes ? <span>赞 {likes}</span> : null}
-                                <button
-                                  type="button"
-                                  className="text-xs text-ink-subtle hover:text-ink-secondary"
-                                  onClick={() => setCommentReplyTo(item)}
-                                  disabled={commentBusy}
-                                >
-                                  回复
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-
-                          {replies.length ? (
-                            <div className="mt-3 space-y-2 border-l-2 border-line-soft pl-3">
-                              {replies.map((reply, ridx) => {
-                                const rid = commentId(reply) || `reply-${ridx}`;
-                                const rname = commentUserName(reply);
-                                const rlevel = commentLevelText(reply);
-                                const rtime = toText((reply as any)?.addtime);
-                                const rcontent = renderCommentContent((reply as any)?.content) || "—";
-                                const rlikes = toText((reply as any)?.likes);
-                                return (
-                                  <div key={`${rid}-${ridx}`} className="rounded-md bg-subtle p-2">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="text-xs font-medium text-ink">{rname}</span>
-                                      {rlevel ? (
-                                        <span className="text-[11px] text-ink-subtle">{rlevel}</span>
-                                      ) : null}
-                                      {rtime ? (
-                                        <span className="text-[11px] text-ink-faint">{rtime}</span>
-                                      ) : null}
-                                    </div>
-                                    <div className="mt-1 whitespace-pre-wrap text-xs text-ink-secondary">
-                                      {rcontent}
-                                    </div>
-                                    <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-subtle">
-                                      {rlikes ? <span>赞 {rlikes}</span> : null}
-                                      <button
-                                        type="button"
-                                        className="text-[11px] text-ink-subtle hover:text-ink-secondary"
-                                        onClick={() => setCommentReplyTo(reply)}
-                                        disabled={commentBusy}
-                                      >
-                                        回复
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="text-sm text-ink-muted">暂无评论</div>
-                )}
-              </div>
+              <ComicComments
+                key={rootAid}
+                rootAid={rootAid}
+                session={props.session}
+                usingOfflineAlbum={usingOfflineAlbum}
+                onAuthExpired={props.onAuthExpired}
+                refreshAlbum={mutate}
+              />
             </div>
           </div>
         ) : null}

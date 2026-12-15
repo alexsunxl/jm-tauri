@@ -14,7 +14,7 @@
 2) 配置文件 `data/config.json`（`apiBaseList`）
 3) 环境变量 `JM_API_BASE_LIST`（逗号或空白分隔）
 4) 环境变量 `JM_API_BASE`
-5) 内置默认列表（见 `jm/src-tauri/src/lib.rs`）
+5) 内置默认列表（见 `jm/src-tauri/src/domain_pool.rs`）
 
 ## 域名拉取策略（fetch domain）
 - 启动时自动触发：在 `tauri::Builder::setup` 中异步调用域名拉取逻辑。
@@ -32,12 +32,15 @@
 - `[tauri][api] api domain cache updated: N`
 
 ## 相关代码位置
-- `jm/src-tauri/src/lib.rs`
+- `jm/src-tauri/src/domain_pool.rs`
   - `load_api_base_list`
   - `fetch_api_domain_list`
   - `api_base_candidates`
+- `jm/src-tauri/src/http_client.rs`
   - `should_retry_status`
   - `should_retry_error`
+- `jm/src-tauri/src/api_domains.rs` 负责阅读域名探测和健康状态。
+- `jm/src-tauri/src/chapters.rs` 负责章节加载和域名回退。
 
 ## 可选控制
 - 仅使用单域名：设置 `JM_API_BASE` 或只提供一个 `JM_API_BASE_LIST` 项。

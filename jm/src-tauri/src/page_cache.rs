@@ -1,3 +1,4 @@
+use crate::image_processing::validate;
 use image::ImageFormat;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -15,13 +16,6 @@ pub(super) struct PageCache {
     lock: &'static Mutex<()>,
 }
 
-pub(super) fn validate(bytes: &[u8]) -> Result<ImageFormat, String> {
-    let format = image::guess_format(bytes).map_err(|e| format!("invalid image format: {e}"))?;
-    image::load_from_memory_with_format(bytes, format)
-        .map_err(|e| format!("decode image failed: {e}"))?;
-    Ok(format)
-}
-
 fn extension(format: ImageFormat) -> Result<&'static str, String> {
     match format {
         ImageFormat::Jpeg => Ok("jpg"),
@@ -33,7 +27,7 @@ fn extension(format: ImageFormat) -> Result<&'static str, String> {
 
 impl PageCache {
     pub(super) fn new(dir: &Path, url: &str, num: i64) -> Self {
-        let key = super::md5_hex(&format!("{url}|{num}"));
+        let key = crate::api_protocol::md5_hex(&format!("{url}|{num}"));
         let bucket = usize::from_str_radix(&key[..2], 16).unwrap_or(0) % LOCKS.len();
         Self {
             path: dir.join(key),
@@ -75,7 +69,8 @@ impl PageCache {
         num: i64,
         cancel: Option<&AtomicBool>,
     ) -> Result<PathBuf, String> {
-        let (out, format) = super::descramble_image_bytes_with_cancel(bytes, num, cancel)?;
+        let (out, format) =
+            crate::image_processing::descramble_image_bytes_with_cancel(bytes, num, cancel)?;
         let dest = self.path.with_extension(extension(format)?);
         let dir = dest.parent().ok_or("missing image directory")?;
         std::fs::create_dir_all(dir).map_err(|e| format!("mkdir failed: {e}"))?;

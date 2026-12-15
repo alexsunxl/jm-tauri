@@ -5,7 +5,7 @@ import type { ReadingTarget, ReadingWork } from "./navigation";
 import { latestReadProgress } from "./progress";
 import type { ReadProgress } from "./progress";
 
-type Album = {
+export type Album = {
   id: string | number;
   series_id?: string | number;
   name?: string;
@@ -31,7 +31,7 @@ type CachedAlbum = {
   chapters?: Record<string, { chapter?: unknown }>;
 };
 
-type ReadingAlbum = {
+export type ReadingAlbum = {
   album: Album;
   work: ReadingWork;
   pageCounts?: Map<string, number>;

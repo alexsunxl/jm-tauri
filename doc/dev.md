@@ -21,6 +21,20 @@ pnpm apk:dev
 cargo tauri android build
 ```
 
+## 源码导航
+
+下表中的路径相对于 `jm/`。
+
+| 范围 | 入口和职责 |
+| --- | --- |
+| Tauri 应用 | `src-tauri/src/lib.rs` 注册命令、插件和后台任务。新增命令时，在业务模块中实现，再用模块路径注册。 |
+| 网络 | `src-tauri/src/http_client.rs` 创建客户端并判断重试，`api_protocol.rs` 处理响应解码和错误，`api_client.rs` 封装通用请求。域名选择见[域名切换策略](backend-domain-switch.md)。 |
+| 数据和缓存 | `src-tauri/src/storage.rs` 管理数据库和目录，`progress.rs` 处理阅读记录，`read_cache.rs` 处理离线元数据和缓存管理。 |
+| 图片与更新 | `src-tauri/src/images.rs` 提供图片命令和 `jmcache` 协议，`image_processing.rs` 校验和重组图片，`page_cache.rs` 管理单页文件。应用更新由 `updates.rs` 处理。 |
+| 阅读 | `src/pages/ReadingPage.tsx` 处理页面操作。`src/reading/useContinuousReading.ts` 管理多话切换和滚动锚点，`ReadingChapterSegment.tsx` 组装单话内容。 |
+| 单话内容 | `src/reading/useChapterLoad.ts` 读取章节，`ReadingScheduler.ts` 调度下载，`useReadingWindow.ts` 计算可见页和渲染范围，`useReadingProgress.ts` 保存进度。 |
+| 详情与收藏 | `src/pages/ComicDetailPage.tsx` 组装详情页。`src/detail/` 包含评论、收藏操作、页数和续读逻辑。阅读页和详情页共用 `src/favorites/useLocalFavorite.ts`。 |
+
 ## 本地收藏标签分类
 
 列表接口只返回收藏摘要及已有标签缓存，不为标签等待网络请求。`jm/src/favorites/tags.ts` 使用两个后台 worker，通过 `api_local_favorite_tags` 补齐未知标签；离开页面后停止继续派发。后台命令也限制全局并发为 2，优先复用标签缓存和已有离线详情，再获取详情接口中的 `tags`，不从标题、列表摘要或描述猜测标签。

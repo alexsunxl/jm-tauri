@@ -4,10 +4,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{
+use crate::api_protocol::{
     api_error, chapter_page_count, cookie_header, decode_resp_data, is_auth_expired_api_error,
-    md5_hex, now_unix_ms, ApiEnvelope, JM_APP_TOKEN_SECRET_DEFAULT, JM_APP_VERSION, JM_HEADER_VER,
+    md5_hex, ApiEnvelope, JM_APP_TOKEN_SECRET_DEFAULT, JM_APP_VERSION, JM_HEADER_VER,
 };
+use crate::now_unix_ms;
 
 pub(crate) const STATE_CHANGED: &str = "api-domain-state-changed";
 const PROBE_CHAPTER: &str = "1496233";
