@@ -106,7 +106,8 @@ export function useContinuousReading(props: {
 
   const routeKey = props.aid + "\u0000" + props.chapterId + "\u0000" + chapterSignature;
   const previousRouteKeyRef = useRef(routeKey);
-  useEffect(() => {
+  // Keep the active segment and its loading bar in sync before the next paint.
+  useLayoutEffect(() => {
     if (previousRouteKeyRef.current === routeKey) return;
     previousRouteKeyRef.current = routeKey;
     const next = [routeChapterIndex];
@@ -200,8 +201,18 @@ export function useContinuousReading(props: {
       ),
     [activeActivity.chapterId, sortedChapters],
   );
-  const previousChapter =
-    activeChapterIndex > 0 ? sortedChapters[activeChapterIndex - 1] : null;
+  // HashRouter can update the URL before React commits the new chapter.
+  // Resolve rapid key presses from the latest requested chapter in that gap.
+  const requestedChapter = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    requestedChapter.current = null;
+  }, [routeKey, continuousReading]);
+  const adjacentChapter = useCallback((step: -1 | 1) => {
+    const index = requestedChapter.current == null
+      ? activeChapterIndex
+      : sortedChapters.findIndex((chapter) => toNavigationId(chapter.id) === requestedChapter.current);
+    return index < 0 ? undefined : sortedChapters[index + step];
+  }, [activeChapterIndex, sortedChapters]);
   const nextChapter =
     activeChapterIndex >= 0 && activeChapterIndex < sortedChapters.length - 1
       ? sortedChapters[activeChapterIndex + 1]
@@ -213,6 +224,7 @@ export function useContinuousReading(props: {
         (chapter) => toNavigationId(chapter.id) === chapterId,
       );
       if (targetIndex < 0 || !continuousReading) {
+        requestedChapter.current = targetIndex < 0 ? null : chapterId;
         showToast({
           ok: true,
           text: feedbackText ?? "正在切换到 " + chapterTitle,
@@ -255,7 +267,7 @@ export function useContinuousReading(props: {
     sortedChapters,
     hasMultipleChapters,
     activeActivity,
-    previousChapter,
+    adjacentChapter,
     nextChapter,
     segmentIndices,
     handleOpenChapter,

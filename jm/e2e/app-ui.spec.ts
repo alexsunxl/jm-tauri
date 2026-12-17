@@ -141,6 +141,14 @@ test("desktop reader arrow keys navigate chapters", async ({ page }) => {
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByText("正在切换到上一话 第2话：Two", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/#\/reading\/123\/22/);
+
+  // A second key can arrive before React commits the first route change.
+  await expect(page.locator('[data-reading-chapter="22"][data-reading-active="true"]')).toBeVisible();
+  const paths = await page.evaluate(() => ["ArrowRight", "ArrowLeft"].map((key) => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    return location.hash.split("?")[0];
+  }));
+  expect(paths).toEqual(["#/reading/123/33", "#/reading/123/22"]);
 });
 
 test("history page works without login with local records and server hint", async ({ page }) => {

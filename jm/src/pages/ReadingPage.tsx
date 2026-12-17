@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "../auth/session";
 import { getImgBase } from "../config/endpoints";
 import { formatChapterTitle, toNavigationId } from "../reading/navigation";
@@ -59,7 +59,7 @@ export default function ReadingPage(props: {
     sortedChapters,
     hasMultipleChapters,
     activeActivity,
-    previousChapter,
+    adjacentChapter,
     nextChapter,
     segmentIndices,
     handleOpenChapter,
@@ -143,7 +143,7 @@ export default function ReadingPage(props: {
 
   const triggerMenu = useCallback(() => setHeaderVisible((visible) => !visible), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || isEditingKeyTarget(event.target)) return;
       if (event.key === "Escape") {
@@ -162,7 +162,7 @@ export default function ReadingPage(props: {
         window.matchMedia("(min-width: 768px)").matches
       ) {
         event.preventDefault();
-        const target = event.key === "ArrowLeft" ? previousChapter : nextChapter;
+        const target = adjacentChapter(event.key === "ArrowLeft" ? -1 : 1);
         if (target) {
           const title = formatChapterTitle(target);
           handleOpenChapter(
@@ -187,7 +187,7 @@ export default function ReadingPage(props: {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleBack, handleOpenChapter, nextChapter, previousChapter, triggerMenu]);
+  }, [adjacentChapter, handleBack, handleOpenChapter, triggerMenu]);
 
   return (
     <ReadingPullContainer
