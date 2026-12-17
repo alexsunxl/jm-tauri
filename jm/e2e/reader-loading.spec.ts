@@ -78,6 +78,7 @@ test("a broken WebView image is refreshed only once, then exposes manual retry",
   await expect(page.getByText("图片加载失败：图片无法解码")).toBeVisible();
   await expect(page.getByRole("button", { name: /加载完成/ })).toHaveCount(0);
   await expect(page.getByAltText("p2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /载入信息，已完成 1\/2，错误 1/ })).toBeVisible();
   await page.getByRole("button", { name: "重试", exact: true }).click();
   await expect(page.getByRole("button", { name: /加载完成/ })).toBeVisible();
   await expect.poll(() => page.getByAltText("p1", { exact: true }).evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1);
@@ -235,6 +236,42 @@ test("reader stays serial on a slow connection and ramps up only after recovery"
   });
   await page.clock.runFor(5_000);
   expect(await page.evaluate(() => (window as any).__mockPeakReaderRequests)).toBe(1);
+});
+
+test("compact reader bar keeps its width and fills by completed pages", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await installTauriMock(page, {
+    chapterImages: { "123": ["1.jpg", "2.jpg"] },
+    readerImageDelayMs: 2000,
+    readerNetworkBytesPerSecond: 123456 * 1024,
+  });
+  await page.goto("/#/detail/123");
+  await page.clock.install();
+  await page.getByRole("button", { name: "阅读", exact: true }).first().click();
+  const bar = page.getByRole("button", { name: /载入信息|加载完成/ });
+  await expect(bar).toHaveAttribute("aria-expanded", "false");
+  await expect(bar).not.toHaveText(/载入信息|展开|收起/);
+  const width = await bar.evaluate((el) => el.offsetWidth);
+  expect(width).toBe(112);
+  const fill = bar.locator("span[aria-hidden] > span").first();
+  await expect(fill).toHaveCSS("width", "0px");
+  await page.clock.runFor(2500);
+  await expect(bar).toHaveAccessibleName(/已完成 1\/2/);
+  await expect(fill).toHaveCSS("width", `${width / 2}px`);
+  await expect(bar.getByTitle("总下载速度")).toHaveText(/\d{6} k\/s/);
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await bar.evaluate((el) => el.offsetWidth)).toBe(width);
+  await bar.click();
+  await expect(bar).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("载入信息", { exact: true })).toBeVisible();
+  await bar.click();
+  await page.clock.runFor(3000);
+  await expect(bar).toHaveText("加载完成");
+  await expect(fill).toHaveCSS("width", `${width}px`);
+  expect(await bar.evaluate((el) => el.offsetWidth)).toBe(width);
+  await bar.click();
+  await expect(bar).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText(/已完成 2 · 处理中 0 · 错误 0/)).toBeVisible();
 });
 
 test("reader displays the speed of an image that completes between UI refreshes", async ({ page }) => {

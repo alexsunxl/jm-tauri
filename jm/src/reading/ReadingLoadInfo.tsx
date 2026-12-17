@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Info, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Download, RefreshCw } from "lucide-react";
 import { ReaderLoadGovernor } from "./loadGovernor";
 import PageDownloadRing from "./PageDownloadRing";
 import type { PageTransfer } from "./PageDownloadRing";
@@ -33,31 +33,35 @@ export const ReadingLoadInfo = memo(function ReadingLoadInfo(props: {
       props.stats.errors === 0,
   );
   useEffect(() => {
-    if (open && loadComplete) {
-      setOpen(false);
-    }
-  }, [open, loadComplete]);
-  const infoTone = props.errorCount > 0 ? "text-red-200" : loadComplete ? "text-emerald-200" : "text-white";
+    if (loadComplete) setOpen(false);
+  }, [loadComplete]);
+  const done = Math.min(props.stats?.done ?? 0, props.imagesLength);
+  const progress = props.imagesLength ? done / props.imagesLength : 0;
+  const status = loadComplete ? "加载完成" : "载入信息";
+  const StatusIcon = props.errorCount ? AlertTriangle : loadComplete ? Check : Download;
   return (
     <div className="fixed right-4 top-10 z-40 flex flex-col items-end">
       <button
         type="button"
-        className="inline-flex items-center gap-1 rounded-full bg-black/60 px-3 py-1 text-xs text-white shadow-md backdrop-blur"
+        aria-label={`${status}，已完成 ${done}/${props.imagesLength}，错误 ${props.errorCount}`}
+        aria-expanded={open}
+        className="relative isolate inline-flex h-7 w-28 items-center justify-between overflow-hidden rounded-full px-2 text-xs text-white shadow-md backdrop-blur"
         onClick={() => setOpen((v) => !v)}
       >
-        <Info className={`h-3.5 w-3.5 ${infoTone}`} />
-        {loadComplete ? "加载完成" : "载入信息"}
+        <span aria-hidden="true" className="absolute inset-0 -z-10 flex">
+          <span
+            className="bg-emerald-700/75 motion-safe:transition-[width] motion-safe:duration-200"
+            style={{ width: `${progress * 100}%` }}
+          />
+          <span className="flex-1 bg-black/60" />
+        </span>
+        <StatusIcon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${props.errorCount ? "text-red-200" : ""}`} />
         <ReadingDownloadSpeed loadGovernor={props.loadGovernor} showWhenIdle={!loadComplete} />
-        {props.errorCount > 0 ? (
-          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-red-500/90 px-2 py-0.5 text-[10px] font-semibold text-white">
-            <AlertTriangle className="h-3 w-3" />
-            {props.errorCount}
-          </span>
-        ) : null}
-        <span className="ml-2 opacity-75">{open ? "收起" : "展开"}</span>
+        <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${open ? "rotate-180" : ""}`} />
       </button>
       {open ? (
         <div className="mt-2 max-w-[85vw] rounded-lg border border-line bg-panel/95 p-3 text-xs text-ink-secondary shadow-lg backdrop-blur">
+          <div className="mb-1 font-medium text-ink">{status}</div>
           <div>共 {props.imagesLength} 张（图片域名：{props.imgBase}）</div>
           {props.scrambleId != null ? <div>scramble_id：{props.scrambleId}</div> : null}
           {props.scrambleError ? <div>scramble获取失败：{props.scrambleError}</div> : null}
@@ -104,8 +108,10 @@ const ReadingDownloadSpeed = memo(function ReadingDownloadSpeed(props: {
     return () => window.clearInterval(timer);
   }, [loadGovernor]);
   return showWhenIdle || speed > 0 ? (
-    <span className="ml-2 whitespace-nowrap tabular-nums" title="总下载速度">{speed} k/s</span>
-  ) : null;
+    <span className={`whitespace-nowrap tabular-nums ${speed >= 100000 ? "text-[10px]" : ""}`} title="总下载速度">
+      {speed} k/s
+    </span>
+  ) : <span>加载完成</span>;
 });
 
 export function useInflightTracker() {
